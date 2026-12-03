@@ -128,6 +128,7 @@ function defaults() {
     exams: [],
     streak: 0,
     lastStudyDay: null,
+    log: [],
   };
 }
 
@@ -145,6 +146,7 @@ function load() {
 /* Older versions stored the exam date on each deck. */
 function migrate(s) {
   s.exams = s.exams || [];
+  s.log = Array.isArray(s.log) ? s.log : [];
   for (const deck of s.decks) {
     if (deck.examDate) {
       s.exams.push({
@@ -303,6 +305,7 @@ function render() {
   else if (view.name === "deck") renderDeck(main, view.deckId);
   else if (view.name === "exam") renderExam(main, view.examId);
   else if (view.name === "exams") renderExams(main);
+  else if (view.name === "stats") renderStats(main);
   else if (view.name === "review") renderReview(main);
 }
 
@@ -897,6 +900,10 @@ function gradeCard(card, grade) {
   session.typedOk = undefined;
   const s = schedule(card, grade);
 
+  /* Statistics: remember every review (grades 0-3) for retention & activity */
+  state.log.push({ t: Date.now(), g: grade });
+  if (state.log.length > 2000) state.log = state.log.slice(-2000);
+
   /* Exam scheduler: never push a review past the exam date */
   const examEnd = cardExamTs(card);
   if (examEnd !== Infinity && s.due > examEnd) s.due = examEnd;
@@ -918,6 +925,175 @@ function gradeCard(card, grade) {
   save();
   session.flipped = false;
   render();
+}
+
+/* ---------- Statistics ---------- */
+
+const LONG_TERM_DAYS = 21;
+
+function memoryStage(c) {
+  if (c.reps === 0) return "new";
+  return c.interval >= LONG_TERM_DAYS ? "long" : "short";
+}
+
+function cardStrength(c) {
+  if (c.reps === 0) return 0;
+  return Math.max(3, Math.min(100, Math.round((c.interval / 60) * 100)));
+}
+
+function retentionOf(entries) {
+  if (!entries.length) return null;
+  return Math.round((entries.filter((e) => e.g > 0).length / entries.length) * 100);
+}
+
+function barChart(counts, labels) {
+  const max = Math.max(...counts, 1);
+  return `<div class="chart">
+    ${counts
+      .map(
+        (v, i) => `
+    <div class="chart-col" title="${labels[i]}: ${v}">
+      <span class="chart-value">${v || ""}</span>
+      <div class="chart-track"><div class="chart-bar" style="height:${Math.round((v / max) * 100)}%"></div></div>
+      <span class="chart-label">${labels[i]}</span>
+    </div>`
+      )
+      .join("")}
+  </div>`;
+}
+
+function renderStats(main) {
+  const cards = state.cards;
+  const log = state.log;
+  const total = cards.length;
+  const due = cards.filter(isDue).length;
+  const fresh = cards.filter(isNew).length;
+  const now = Date.now();
+
+  const startToday = new Date();
+  startToday.setHours(0, 0, 0, 0);
+  const todayStart = startToday.getTime();
+
+  /* memory distribution: new vs short-term vs long-term */
+  const stages = { new: 0, short: 0, long: 0 };
+  cards.forEach((c) => stages[memoryStage(c)]++);
+  const pct = (n) => (total ? Math.round((n / total) * 100) : 0);
+  const avgStrength = total
+    ? Math.round(cards.reduce((a, c) => a + cardStrength(c), 0) / total)
+    : 0;
+
+  /* remembering: retention + grade mix */
+  const retAll = retentionOf(log);
+  const ret30 = retentionOf(log.filter((e) => e.t >= now - 30 * DAY));
+  const gradeCounts = [0, 0, 0, 0];
+  log.forEach((e) => gradeCounts[e.g]++);
+  const gradeNames = ["Again", "Hard", "Good", "Easy"];
+  const gradeColors = ["var(--again)", "var(--hard)", "var(--good)", "var(--easy)"];
+
+  /* activity: reviews per day, last 14 days */
+  const ACT_DAYS = 14;
+  const perDay = Array.from({ length: ACT_DAYS }, () => 0);
+  log.forEach((e) => {
+    const idx = ACT_DAYS - 1 - Math.floor((todayStart - e.t) / DAY);
+    if (idx >= 0 && idx < ACT_DAYS) perDay[idx]++;
+  });
+  const dayLabel = (t) =>
+    new Date(t)
+      .toLocaleDateString(undefined, { weekday: "short" })
+      .slice(0, 2);
+  const actLabels = Array.from({ length: ACT_DAYS }, (_, i) =>
+    dayLabel(todayStart + (i - ACT_DAYS + 1) * DAY)
+  );
+
+  /* workload forecast: reviews due over the next 7 days */
+  const forecast = Array.from({ length: 7 }, () => 0);
+  cards.forEach((c) => {
+    if (c.reps === 0) return;
+    const idx = Math.floor((c.due - todayStart) / DAY);
+    if (idx < 0) forecast[0]++;
+    else if (idx < 7) forecast[idx]++;
+  });
+  const fcLabels = Array.from({ length: 7 }, (_, i) =>
+    i === 0 ? "Today" : dayLabel(todayStart + i * DAY)
+  );
+
+  main.innerHTML = `
+    <div class="view">
+      <div class="view-header">
+        <div>
+          <h1>📊 Statistics</h1>
+          <p class="subtitle">Your memory at a glance.</p>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat accent"><div class="value">${due}</div><div class="label">Due now</div></div>
+        <div class="stat"><div class="value">${fresh}</div><div class="label">New cards</div></div>
+        <div class="stat"><div class="value">${ret30 === null ? "—" : ret30 + "%"}</div><div class="label">Retention · 30 days</div></div>
+        <div class="stat"><div class="value">${state.streak}${state.streak ? "🔥" : ""}</div><div class="label">Day streak</div></div>
+      </div>
+
+      <div class="row-header"><h2>Memory</h2></div>
+      <div class="stat-card">
+        ${
+          total
+            ? `<div class="mem-bar">
+          <div class="seg seg-new" style="width:${pct(stages.new)}%"></div>
+          <div class="seg seg-short" style="width:${pct(stages.short)}%"></div>
+          <div class="seg seg-long" style="width:${pct(stages.long)}%"></div>
+        </div>`
+            : `<div class="empty">No cards yet — start studying to build memory.</div>`
+        }
+        <div class="legend">
+          <span class="legend-item"><i class="dot seg-new"></i>New · ${stages.new} (${pct(stages.new)}%)</span>
+          <span class="legend-item"><i class="dot seg-short"></i>Short-term memory · ${stages.short} (${pct(stages.short)}%)</span>
+          <span class="legend-item"><i class="dot seg-long"></i>Long-term memory · ${stages.long} (${pct(stages.long)}%)</span>
+        </div>
+        <p class="hint">Cards reach long-term memory once their review interval grows past ${LONG_TERM_DAYS} days.</p>
+        <div class="strength-row">
+          <span>Average memory strength</span>
+          <strong>${avgStrength}%</strong>
+        </div>
+        <div class="progress"><div class="progress-bar" style="width:${avgStrength}%"></div></div>
+      </div>
+
+      <div class="row-header"><h2>Remembering</h2></div>
+      <div class="stat-card">
+        <div class="ret-row">
+          <div><div class="ret-value">${retAll === null ? "—" : retAll + "%"}</div><div class="ret-label">Remembered · all time</div></div>
+          <div><div class="ret-value">${ret30 === null ? "—" : ret30 + "%"}</div><div class="ret-label">Remembered · 30 days</div></div>
+          <div><div class="ret-value">${log.length}</div><div class="ret-label">Reviews total</div></div>
+        </div>
+        ${
+          log.length
+            ? gradeNames
+                .map(
+                  (n, i) => `
+        <div class="grade-row">
+          <span class="grade-name">${n}</span>
+          <div class="grade-track"><div class="grade-fill" style="width:${pct(gradeCounts[i])}%; background:${gradeColors[i]}"></div></div>
+          <span class="grade-pct">${gradeCounts[i]} · ${pct(gradeCounts[i])}%</span>
+        </div>`
+                )
+                .join("")
+            : `<div class="empty">Review some cards to see how well you remember.</div>`
+        }
+      </div>
+
+      <div class="row-header"><h2>Reviews · last 14 days</h2></div>
+      <div class="stat-card">
+        ${log.length ? barChart(perDay, actLabels) : `<div class="empty">No reviews yet.</div>`}
+      </div>
+
+      <div class="row-header"><h2>Upcoming reviews · next 7 days</h2></div>
+      <div class="stat-card">
+        ${
+          total
+            ? barChart(forecast, fcLabels)
+            : `<div class="empty">No cards yet.</div>`
+        }
+      </div>
+    </div>`;
 }
 
 function renderSessionEnd(main) {

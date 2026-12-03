@@ -29,7 +29,12 @@ Everything (decks, cards, scheduling, theme) is stored in your browser's `localS
 - **Keyboard-first review** — `Space`/`Enter` flips, `1–4` grade, `Esc` exits. Press `A` on a deck view to add a card.
 - **Back arrows** — every page you land on (decks, exams, exam detail, review) has a `←` button that returns to the last visited page; finishing or exiting a review also returns to where the session was started.
 - **Exam scheduler** — create exams from the Home page header (“📅 New exam”, leftmost button) or from the dedicated **Exams page** in the sidebar, with a subject and date. Assign whole decks or individual cards to each exam from its detail page. The Exams page lists all exams sorted by date with countdowns and progress; each exam shows a countdown, learned/total progress, and a daily pace target. Exam sessions study just the exam’s cards, “Study all” serves new cards from the nearest exam first, and reviews are automatically pulled in before the exam so nothing slips past it.
-- **Stats** — due now, new cards, total cards, and a study streak.
+- **Statistics page (📊 in the sidebar)** — a RemNote-inspired overview of your memory:
+  - **Memory** — a stacked bar splitting all cards into New / Short-term memory / Long-term memory (a card goes long-term once its review interval passes 21 days), plus an average memory-strength gauge per card (0–100%, based on the interval).
+  - **Remembering** — retention rate (share of reviews not graded “Again”) for all time and the last 30 days, total review count, and the full Again / Hard / Good / Easy grade distribution.
+  - **Activity** — reviews per day over the last 14 days as a bar chart.
+  - **Forecast** — upcoming review workload for the next 7 days, including overdue cards in “Today”.
+  - Overview row with due now, new cards, 30-day retention, and study streak. Every graded review is logged (capped at 2,000 entries) so statistics survive reloads.
 
 ## Files
 
