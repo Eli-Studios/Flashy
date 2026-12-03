@@ -298,7 +298,10 @@ function renderSide(text, revealIdx = -1) {
 
 /* ---------- Router / render ---------- */
 
+let renderedView = null;
+
 function render() {
+  const viewChanged = !renderedView || !sameView(renderedView, view);
   renderSidebar();
   const main = $("#main");
   if (view.name === "home") renderHome(main);
@@ -307,6 +310,8 @@ function render() {
   else if (view.name === "exams") renderExams(main);
   else if (view.name === "stats") renderStats(main);
   else if (view.name === "review") renderReview(main);
+  if (viewChanged) main.scrollTop = 0;
+  renderedView = { ...view };
 }
 
 function renderSidebar() {
@@ -1020,6 +1025,7 @@ function renderStats(main) {
 
   main.innerHTML = `
     <div class="view">
+      ${backBtnHtml()}
       <div class="view-header">
         <div>
           <h1>📊 Statistics</h1>
@@ -1095,6 +1101,8 @@ function renderStats(main) {
         }
       </div>
     </div>`;
+
+  bindBack(main);
 }
 
 function renderSessionEnd(main) {
