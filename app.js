@@ -87,6 +87,32 @@ const STORAGE_KEY = "remflash.v1";
 let state = load();
 let view = { name: "home", deckId: null };
 let session = null; // active review session
+let viewHistory = []; // previous views, for the ← back buttons
+
+function sameView(a, b) {
+  return a.name === b.name && a.deckId === b.deckId && a.examId === b.examId;
+}
+
+function setView(v) {
+  if (sameView(v, view)) return;
+  viewHistory.push({ ...view });
+  view = v;
+}
+
+function goBack() {
+  const prev = viewHistory.pop();
+  view = prev && !sameView(prev, view) ? prev : { name: "home", deckId: null };
+  render();
+}
+
+function backBtnHtml() {
+  return `<button class="back-btn" id="btn-back" title="Back" aria-label="Back">←</button>`;
+}
+
+function bindBack(main) {
+  const b = $("#btn-back", main);
+  if (b) b.onclick = goBack;
+}
 
 function defaults() {
   return {
@@ -289,7 +315,7 @@ function renderSidebar() {
     btn.innerHTML = `<span class="name">${esc(deck.name)}${hasExam ? " 📅" : ""}</span>
       <span class="badge ${n ? "" : "zero"}">${n}</span>`;
     btn.onclick = () => {
-      view = { name: "deck", deckId: deck.id };
+      setView({ name: "deck", deckId: deck.id });
       render();
     };
     list.appendChild(btn);
@@ -372,7 +398,7 @@ function renderHome(main) {
 
   $$(".exam-chip", main).forEach((el) => {
     el.onclick = () => {
-      view = { name: "exam", examId: el.dataset.exam };
+      setView({ name: "exam", examId: el.dataset.exam });
       render();
     };
   });
@@ -392,7 +418,7 @@ function renderHome(main) {
       <span class="meta">${cards.length} card${cards.length === 1 ? "" : "s"} ·
         ${n ? `<strong>${n} to study</strong>` : "all caught up 🎉"}</span>`;
     el.onclick = () => {
-      view = { name: "deck", deckId: deck.id };
+      setView({ name: "deck", deckId: deck.id });
       render();
     };
     grid.appendChild(el);
@@ -425,11 +451,14 @@ function renderDeck(main, deckId) {
   main.innerHTML = `
     <div class="view">
       <div class="view-header">
-        <div>
+        <div class="title-group">
+          ${backBtnHtml()}
+          <div>
           <h1>${esc(deck.name)}</h1>
           <p class="subtitle">${cards.length} card${cards.length === 1 ? "" : "s"} · ${
             allStudied ? "all studied" : `${n} to study`
           }</p>
+          </div>
         </div>
         <div class="actions">
           <button class="btn btn-primary" id="btn-study" ${
@@ -482,6 +511,7 @@ function renderDeck(main, deckId) {
     list.appendChild(row);
   }
 
+  bindBack(main);
   $("#btn-study", main).onclick = () => startSession(deckId, allStudied);
   $("#btn-add-card", main).onclick = () => addCardDialog(deckId);
   $("#btn-type", main).onclick = () => {
@@ -536,7 +566,7 @@ function buildAndStart(base, cram, label) {
     flipped: false,
     startedAt: Date.now(),
   };
-  view = { name: "review", deckId: null };
+  setView({ name: "review", deckId: null, examId: null });
   render();
 }
 
@@ -554,7 +584,7 @@ function renderReview(main) {
     <div class="review-wrap">
       <div class="progress"><div class="progress-bar" style="width:${(session.done / session.total) * 100}%"></div></div>
       <div class="progress-label">
-        <span>${esc(session.label || (deck ? deck.name : "All decks"))}</span>
+        <span class="label-left">${backBtnHtml()}${esc(session.label || (deck ? deck.name : "All decks"))}</span>
         <span>${session.done} / ${session.total}</span>
       </div>
 
@@ -577,6 +607,7 @@ function renderReview(main) {
     </div>`;
 
   $("#flashcard", main).onclick = flip;
+  bindBack(main);
   $("#btn-exit", main).onclick = exitReview;
   if (!session.flipped && typeOn) {
     const ti = $("#type-input", main);
@@ -647,13 +678,16 @@ function renderExam(main, examId) {
   main.innerHTML = `
     <div class="view">
       <div class="view-header">
-        <div>
+        <div class="title-group">
+          ${backBtnHtml()}
+          <div>
           <h1>📅 ${esc(exam.subject)}</h1>
           <p class="subtitle">${
             info.passed
               ? `${fmtDate(exam.date)} — date passed`
               : `${fmtDate(exam.date)} — in ${info.daysLeft} day${info.daysLeft === 1 ? "" : "s"}`
           }</p>
+          </div>
         </div>
         <div class="actions">
           <button class="btn btn-primary" id="btn-study-exam" ${
@@ -714,6 +748,7 @@ function renderExam(main, examId) {
       </div>
     </div>`;
 
+  bindBack(main);
   $("#btn-study-exam", main).onclick = () => startExamSession(examId);
   $("#btn-edit-exam", main).onclick = () => examDialog(exam);
   $("#btn-delete-exam", main).onclick = () => deleteExamDialog(exam);
@@ -744,13 +779,16 @@ function renderExams(main) {
   main.innerHTML = `
     <div class="view">
       <div class="view-header">
-        <div>
+        <div class="title-group">
+          ${backBtnHtml()}
+          <div>
           <h1>Exams</h1>
           <p class="subtitle">${
             exams.length
               ? "Your exams at a glance."
               : "Schedule an exam to pace your learning."
           }</p>
+          </div>
         </div>
         <div class="actions">
           <button class="btn btn-primary" id="btn-new-exam-page">📅 New exam</button>
@@ -792,10 +830,11 @@ function renderExams(main) {
 
   $$(".exam-chip", main).forEach((el) => {
     el.onclick = () => {
-      view = { name: "exam", examId: el.dataset.exam };
+      setView({ name: "exam", examId: el.dataset.exam });
       render();
     };
   });
+  bindBack(main);
   $("#btn-new-exam-page", main).onclick = () => examDialog();
 }
 
@@ -895,7 +934,8 @@ function renderSessionEnd(main) {
 
 function exitReview() {
   session = null;
-  view = { name: "home", deckId: null };
+  const prev = viewHistory.pop();
+  view = prev && prev.name !== "review" ? prev : { name: "home", deckId: null };
   render();
 }
 
@@ -978,7 +1018,7 @@ function submitNewDeck() {
   state.decks.push({ id: uid(), name, createdAt: Date.now() });
   save();
   modal.close();
-  view = { name: "deck", deckId: state.decks.at(-1).id };
+  setView({ name: "deck", deckId: state.decks.at(-1).id });
   render();
   toast("Deck created");
 }
@@ -1038,7 +1078,7 @@ function deleteDeckDialog(deck) {
     }
     save();
     modal.close();
-    view = { name: "home", deckId: null };
+    setView({ name: "home", deckId: null });
     render();
     toast("Deck deleted");
   };
@@ -1268,7 +1308,7 @@ function submitExam() {
     state.exams.push(exam);
     save();
     modal.close();
-    view = { name: "exam", examId: exam.id };
+    setView({ name: "exam", examId: exam.id });
     render();
     toast("Exam created — now assign decks or cards");
   }
@@ -1290,7 +1330,7 @@ function deleteExamDialog(exam) {
     state.exams = state.exams.filter((e) => e.id !== exam.id);
     save();
     modal.close();
-    view = { name: "home", examId: null };
+    setView({ name: "home", examId: null });
     render();
     toast("Exam deleted");
   };
@@ -1312,7 +1352,7 @@ function toast(msg) {
 $("#btn-new-deck").onclick = newDeckDialog;
 $$(".nav [data-nav]").forEach((btn) => {
   btn.onclick = () => {
-    view = { name: btn.dataset.nav, deckId: null };
+    setView({ name: btn.dataset.nav, deckId: null });
     render();
   };
 });
