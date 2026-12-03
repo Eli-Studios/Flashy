@@ -106,7 +106,12 @@ function goBack() {
 }
 
 function backBtnHtml() {
-  return `<button class="back-btn" id="btn-back" title="Back" aria-label="Back">←</button>`;
+  return `<button class="back-btn" id="btn-back" title="Back" aria-label="Back">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/>
+    </svg>
+  </button>`;
 }
 
 function bindBack(main) {
@@ -450,15 +455,13 @@ function renderDeck(main, deckId) {
 
   main.innerHTML = `
     <div class="view">
+      ${backBtnHtml()}
       <div class="view-header">
-        <div class="title-group">
-          ${backBtnHtml()}
-          <div>
+        <div>
           <h1>${esc(deck.name)}</h1>
           <p class="subtitle">${cards.length} card${cards.length === 1 ? "" : "s"} · ${
             allStudied ? "all studied" : `${n} to study`
           }</p>
-          </div>
         </div>
         <div class="actions">
           <button class="btn btn-primary" id="btn-study" ${
@@ -582,9 +585,10 @@ function renderReview(main) {
   const typeOn = typeAnswerFor(card);
   main.innerHTML = `
     <div class="review-wrap">
+      ${backBtnHtml()}
       <div class="progress"><div class="progress-bar" style="width:${(session.done / session.total) * 100}%"></div></div>
       <div class="progress-label">
-        <span class="label-left">${backBtnHtml()}${esc(session.label || (deck ? deck.name : "All decks"))}</span>
+        <span>${esc(session.label || (deck ? deck.name : "All decks"))}</span>
         <span>${session.done} / ${session.total}</span>
       </div>
 
@@ -677,17 +681,15 @@ function renderExam(main, examId) {
 
   main.innerHTML = `
     <div class="view">
+      ${backBtnHtml()}
       <div class="view-header">
-        <div class="title-group">
-          ${backBtnHtml()}
-          <div>
+        <div>
           <h1>📅 ${esc(exam.subject)}</h1>
           <p class="subtitle">${
             info.passed
               ? `${fmtDate(exam.date)} — date passed`
               : `${fmtDate(exam.date)} — in ${info.daysLeft} day${info.daysLeft === 1 ? "" : "s"}`
           }</p>
-          </div>
         </div>
         <div class="actions">
           <button class="btn btn-primary" id="btn-study-exam" ${
@@ -778,17 +780,15 @@ function renderExams(main) {
 
   main.innerHTML = `
     <div class="view">
+      ${backBtnHtml()}
       <div class="view-header">
-        <div class="title-group">
-          ${backBtnHtml()}
-          <div>
+        <div>
           <h1>Exams</h1>
           <p class="subtitle">${
             exams.length
               ? "Your exams at a glance."
               : "Schedule an exam to pace your learning."
           }</p>
-          </div>
         </div>
         <div class="actions">
           <button class="btn btn-primary" id="btn-new-exam-page">📅 New exam</button>
