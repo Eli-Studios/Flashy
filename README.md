@@ -1,0 +1,32 @@
+# RemFlash
+
+A RemNote-inspired spaced-repetition flashcard app. Pure vanilla HTML, CSS, and JavaScript — no frameworks, no dependencies, no build step.
+
+## Run it
+
+Open `index.html` in any modern browser, or serve the folder:
+
+```bash
+npx serve .        # or: python3 -m http.server
+```
+
+Everything (decks, cards, scheduling, theme) is stored in your browser's `localStorage`.
+
+## Features
+
+- **Three themes** — Dark modern, Light modern, and Paper (creamy paper look with pencil-like colors), switchable in the sidebar.
+- **Decks** — group your cards; due counts are shown in the sidebar and on Home.
+- **Two card types**
+  - *Basic* — front / back.
+  - *Cloze* — wrap text in `{{double braces}}`; one card is generated per cloze, e.g. `The capital of France is {{Paris}}`.
+- **Spaced repetition** — an SM-2 inspired scheduler with Again / Hard / Good / Easy grades. The next interval is previewed on each button.
+- **Keyboard-first review** — `Space`/`Enter` flips, `1–4` grade, `Esc` exits. Press `A` on a deck view to add a card.
+- **Stats** — due now, new cards, total cards, and a study streak.
+
+## Files
+
+| File         | Purpose                                            |
+| ------------ | -------------------------------------------------- |
+| `index.html` | App shell: sidebar, main area, `<dialog>` modal    |
+| `styles.css` | All styling; themes via CSS custom properties      |
+| `app.js`     | State, SM-2 scheduling, rendering, review flow     |

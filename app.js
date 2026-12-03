@@ -1,0 +1,799 @@
+/* ============================================================
+   RemFlash — vanilla JS. No frameworks, no dependencies.
+   State lives in localStorage; UI is re-rendered per view.
+   ============================================================ */
+
+"use strict";
+
+/* ---------- Helpers ---------- */
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+const uid = () =>
+  Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+const esc = (s) => {
+  const d = document.createElement("div");
+  d.textContent = s;
+  return d.innerHTML;
+};
+
+const DAY = 86400000;
+const MIN = 60000;
+
+function fmtInterval(ms) {
+  if (ms < MIN) return "<1m";
+  const m = ms / MIN;
+  if (m < 60) return `${Math.round(m)}m`;
+  const h = m / 60;
+  if (h < 24) return `${Math.round(h)}h`;
+  const d = h / 24;
+  if (d < 31) return d < 10 ? `${d.toFixed(1)}d` : `${Math.round(d)}d`;
+  return `${(d / 30.4).toFixed(1)}mo`;
+}
+
+/* ---------- State ---------- */
+
+const STORAGE_KEY = "remflash.v1";
+
+let state = load();
+let view = { name: "home", deckId: null };
+let session = null; // active review session
+
+function defaults() {
+  return { theme: "dark", decks: [], cards: [], streak: 0, lastStudyDay: null };
+}
+
+function load() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return seed();
+    return { ...defaults(), ...JSON.parse(raw) };
+  } catch {
+    return seed();
+  }
+}
+
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function seed() {
+  const s = defaults();
+  const deck = { id: uid(), name: "Welcome", createdAt: Date.now() };
+  s.decks.push(deck);
+  const mk = (front, back, due) => ({
+    id: uid(),
+    deckId: deck.id,
+    type: "basic",
+    front,
+    back,
+    clozeIndex: 0,
+    ease: 2.5,
+    interval: 0,
+    due,
+    reps: 0,
+    lapses: 0,
+  });
+  s.cards.push(
+    mk(
+      "How do you create a card?",
+      "Open a deck and click “Add card”. Cloze cards wrap text in {{double braces}}.",
+      0
+    ),
+    mk(
+      "RemFlash schedules reviews using {{spaced repetition}}.",
+      "spaced repetition",
+      0
+    ),
+    mk("Keyboard: flip the card", "Space or Enter", 0),
+    mk("Keyboard: grade your answer", "1 Again · 2 Hard · 3 Good · 4 Easy", 0)
+  );
+  return s;
+}
+
+/* ---------- Theme ---------- */
+
+function setTheme(theme) {
+  state.theme = theme;
+  document.documentElement.dataset.theme = theme;
+  $$(".theme-switch button").forEach((b) =>
+    b.classList.toggle("active", b.dataset.themeOpt === theme)
+  );
+  save();
+}
+
+/* ---------- Model ---------- */
+
+const getDeck = (id) => state.decks.find((d) => d.id === id);
+const deckCards = (deckId) => state.cards.filter((c) => c.deckId === deckId);
+
+const isDue = (c) => c.reps > 0 && c.due <= Date.now();
+const isNew = (c) => c.reps === 0;
+
+function dueCount(deckId = null) {
+  const cards = deckId ? deckCards(deckId) : state.cards;
+  return cards.filter((c) => isDue(c) || isNew(c)).length;
+}
+
+function cardStatus(c) {
+  if (isNew(c)) return { label: "New", cls: "new" };
+  if (isDue(c)) return { label: "Due", cls: "due" };
+  return { label: `in ${fmtInterval(c.due - Date.now())}`, cls: "later" };
+}
+
+/* SM-2 inspired scheduler. grade: 0 again, 1 hard, 2 good, 3 easy */
+function schedule(card, grade) {
+  let ease = card.ease ?? 2.5;
+  let interval = card.interval ?? 0;
+
+  if (grade === 0) {
+    ease = Math.max(1.3, ease - 0.2);
+    interval = 0;
+  } else if (grade === 1) {
+    ease = Math.max(1.3, ease - 0.15);
+    interval = interval > 0 ? interval * 1.2 : 0.5;
+  } else if (grade === 2) {
+    interval = interval > 0 ? interval * ease : 1;
+  } else {
+    ease = Math.min(3, ease + 0.15);
+    interval = interval > 0 ? interval * ease * 1.3 : 3;
+  }
+
+  return {
+    ease,
+    interval,
+    due: grade === 0 ? Date.now() + MIN : Date.now() + interval * DAY,
+  };
+}
+
+function updateStreak() {
+  const today = new Date().toDateString();
+  const yesterday = new Date(Date.now() - DAY).toDateString();
+  if (state.lastStudyDay === today) return;
+  state.streak = state.lastStudyDay === yesterday ? state.streak + 1 : 1;
+  state.lastStudyDay = today;
+}
+
+/* ---------- Cloze ---------- */
+
+const CLOZE_RE = /\{\{(.+?)\}\}/g;
+
+function clozeParts(text) {
+  return [...text.matchAll(CLOZE_RE)].map((m) => m[1].trim());
+}
+
+function renderSide(text, revealIdx = -1) {
+  let i = 0;
+  return esc(text)
+    .replace(CLOZE_RE, (_, inner) => {
+      const idx = i++;
+      if (idx === revealIdx) {
+        return `<span class="cloze">${esc(inner.trim())}</span>`;
+      }
+      return '<span class="cloze">[…]</span>';
+    })
+    .replace(/\n/g, "<br>");
+}
+
+/* ---------- Router / render ---------- */
+
+function render() {
+  renderSidebar();
+  const main = $("#main");
+  if (view.name === "home") renderHome(main);
+  else if (view.name === "deck") renderDeck(main, view.deckId);
+  else if (view.name === "review") renderReview(main);
+}
+
+function renderSidebar() {
+  const list = $("#deck-list");
+  list.innerHTML = "";
+  for (const deck of state.decks) {
+    const n = dueCount(deck.id);
+    const btn = document.createElement("button");
+    btn.className = "deck-item" + (view.deckId === deck.id && view.name !== "review" ? " active" : "");
+    btn.innerHTML = `<span class="name">${esc(deck.name)}</span>
+      <span class="badge ${n ? "" : "zero"}">${n}</span>`;
+    btn.onclick = () => {
+      view = { name: "deck", deckId: deck.id };
+      render();
+    };
+    list.appendChild(btn);
+  }
+  $$(".nav [data-nav]").forEach((b) =>
+    b.classList.toggle("active", b.dataset.nav === view.name)
+  );
+}
+
+/* ---------- Home ---------- */
+
+function renderHome(main) {
+  const due = state.cards.filter(isDue).length;
+  const fresh = state.cards.filter(isNew).length;
+  const title = greeting();
+  main.innerHTML = `
+    <div class="view">
+      <div class="view-header">
+        <div>
+          <h1>${title}</h1>
+          <p class="subtitle">Let’s get those cards reviewed.</p>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" id="btn-study-all" ${due + fresh ? "" : "disabled"}>
+            ▶ Study all (${due + fresh})
+          </button>
+          <button class="btn btn-ghost" id="btn-new-deck-2">+ New deck</button>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat accent"><div class="value">${due}</div><div class="label">Due now</div></div>
+        <div class="stat"><div class="value">${fresh}</div><div class="label">New cards</div></div>
+        <div class="stat"><div class="value">${state.cards.length}</div><div class="label">Total cards</div></div>
+        <div class="stat"><div class="value">${state.streak}${state.streak ? "🔥" : ""}</div><div class="label">Day streak</div></div>
+      </div>
+
+      <h2 style="margin-bottom:0.75rem;">Decks</h2>
+      <div class="deck-grid" id="deck-grid"></div>
+    </div>`;
+
+  const grid = $("#deck-grid", main);
+  if (!state.decks.length) {
+    grid.innerHTML = `<div class="empty">No decks yet.<br>Create your first deck to start adding cards.</div>`;
+  }
+  for (const deck of state.decks) {
+    const cards = deckCards(deck.id);
+    const n = cards.filter((c) => isDue(c) || isNew(c)).length;
+    const el = document.createElement("button");
+    el.className = "deck-card";
+    el.innerHTML = `
+      <span class="name">${esc(deck.name)}</span>
+      <span class="meta">${cards.length} card${cards.length === 1 ? "" : "s"} ·
+        ${n ? `<strong>${n} to study</strong>` : "all caught up 🎉"}</span>`;
+    el.onclick = () => {
+      view = { name: "deck", deckId: deck.id };
+      render();
+    };
+    grid.appendChild(el);
+  }
+
+  $("#btn-study-all", main).onclick = () => startSession(null);
+  $("#btn-new-deck-2", main).onclick = newDeckDialog;
+}
+
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 5) return "Burning the midnight oil 🌙";
+  if (h < 12) return "Good morning ☀️";
+  if (h < 18) return "Good afternoon 👋";
+  return "Good evening 🌆";
+}
+
+/* ---------- Deck view ---------- */
+
+function renderDeck(main, deckId) {
+  const deck = getDeck(deckId);
+  if (!deck) {
+    view = { name: "home", deckId: null };
+    return render();
+  }
+  const cards = deckCards(deckId);
+  const n = cards.filter((c) => isDue(c) || isNew(c)).length;
+
+  main.innerHTML = `
+    <div class="view">
+      <div class="view-header">
+        <div>
+          <h1>${esc(deck.name)}</h1>
+          <p class="subtitle">${cards.length} card${cards.length === 1 ? "" : "s"} · ${n} to study</p>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" id="btn-study" ${n ? "" : "disabled"}>▶ Study</button>
+          <button class="btn btn-ghost" id="btn-add-card">+ Add card</button>
+          <button class="btn btn-ghost" id="btn-rename">Rename</button>
+          <button class="btn btn-danger" id="btn-delete-deck">Delete</button>
+        </div>
+      </div>
+
+      <div class="card-list" id="card-list"></div>
+    </div>`;
+
+  const list = $("#card-list", main);
+  if (!cards.length) {
+    list.innerHTML = `<div class="empty">This deck is empty.<br>Click “Add card” to create your first card.</div>`;
+  }
+  for (const card of cards) {
+    const st = cardStatus(card);
+    const row = document.createElement("div");
+    row.className = "card-row";
+    row.innerHTML = `
+      <span class="front">${renderSide(card.front)}</span>
+      <span class="due-tag ${st.cls}">${st.label}</span>`;
+    const edit = document.createElement("button");
+    edit.className = "icon-btn";
+    edit.title = "Edit card";
+    edit.textContent = "✏️";
+    edit.onclick = () => editCardDialog(card);
+    row.appendChild(edit);
+    row.style.cursor = "pointer";
+    row.onclick = (e) => {
+      if (e.target === edit) return;
+      editCardDialog(card);
+    };
+    list.appendChild(row);
+  }
+
+  $("#btn-study", main).onclick = () => startSession(deckId);
+  $("#btn-add-card", main).onclick = () => addCardDialog(deckId);
+  $("#btn-rename", main).onclick = () => renameDeckDialog(deck);
+  $("#btn-delete-deck", main).onclick = () => deleteDeckDialog(deck);
+}
+
+/* ---------- Review ---------- */
+
+function startSession(deckId) {
+  const pool = (deckId ? deckCards(deckId) : state.cards).filter(
+    (c) => isDue(c) || isNew(c)
+  );
+  if (!pool.length) {
+    toast("Nothing to study right now 🎉");
+    return;
+  }
+  // Due cards first (oldest due first), then new cards.
+  const dueSorted = pool.filter(isDue).sort((a, b) => a.due - b.due);
+  const newCards = pool.filter(isNew);
+  session = {
+    deckId,
+    queue: [...dueSorted, ...newCards].map((c) => c.id),
+    total: dueSorted.length + newCards.length,
+    done: 0,
+    again: 0,
+    flipped: false,
+    startedAt: Date.now(),
+  };
+  view = { name: "review", deckId };
+  render();
+}
+
+function currentCard() {
+  return state.cards.find((c) => c.id === session?.queue[0]);
+}
+
+function renderReview(main) {
+  const card = currentCard();
+  if (!card) return renderSessionEnd(main);
+
+  const deck = getCardDeck(card);
+  main.innerHTML = `
+    <div class="review-wrap">
+      <div class="progress"><div class="progress-bar" style="width:${(session.done / session.total) * 100}%"></div></div>
+      <div class="progress-label">
+        <span>${esc(deck ? deck.name : "All decks")}</span>
+        <span>${session.done} / ${session.total}</span>
+      </div>
+
+      <div class="flashcard" id="flashcard" role="button" aria-label="Flip card" tabindex="0">
+        <span class="side-label">${session.flipped ? "Answer" : "Question"}</span>
+        <div class="content">${
+          session.flipped ? answerHtml(card) : renderSide(card.front)
+        }</div>
+        ${session.flipped ? "" : `<span class="hint">Click or press Space to reveal</span>`}
+      </div>
+
+      ${session.flipped ? gradeRowHtml(card) : ""}
+      <div style="text-align:center; margin-top:1.25rem;">
+        <button class="btn btn-ghost" id="btn-exit">✕ Exit review</button>
+      </div>
+    </div>`;
+
+  $("#flashcard", main).onclick = flip;
+  $("#btn-exit", main).onclick = exitReview;
+  if (session.flipped) bindGradeButtons(main, card);
+}
+
+function getCardDeck(card) {
+  return state.decks.find((d) => d.id === card.deckId);
+}
+
+function answerHtml(card) {
+  if (card.type === "cloze") {
+    return (
+      renderSide(card.front, card.clozeIndex) +
+      `<span class="hint">Cloze answer: <strong>${esc(card.back)}</strong></span>`
+    );
+  }
+  return renderSide(card.back);
+}
+
+function gradeRowHtml(card) {
+  const previews = [0, 1, 2, 3].map((g) => {
+    const s = schedule(card, g);
+    return g === 0 ? "1m" : fmtInterval(s.due - Date.now());
+  });
+  const defs = [
+    ["again", "Again", "0", previews[0]],
+    ["hard", "Hard", "1", previews[1]],
+    ["good", "Good", "2", previews[2]],
+    ["easy", "Easy", "3", previews[3]],
+  ];
+  return `
+    <div class="grade-row">
+      ${defs
+        .map(
+          ([cls, label, key, next]) => `
+        <button class="grade-btn ${cls}" data-grade="${key}">
+          <span>${label}</span>
+          <span class="key">${key} · ${next}</span>
+        </button>`
+        )
+        .join("")}
+    </div>`;
+}
+
+function bindGradeButtons(main, card) {
+  $$(".grade-btn", main).forEach((btn) => {
+    btn.onclick = () => gradeCard(card, Number(btn.dataset.grade));
+  });
+}
+
+function flip() {
+  if (!session || session.flipped || !currentCard()) return;
+  session.flipped = true;
+  render();
+}
+
+function gradeCard(card, grade) {
+  const s = schedule(card, grade);
+  Object.assign(card, s, {
+    reps: card.reps + 1,
+    lapses: card.lapses + (grade === 0 ? 1 : 0),
+  });
+
+  session.queue.shift();
+  session.done++;
+  if (grade === 0) {
+    session.again++;
+    session.queue.splice(Math.min(3, session.queue.length), 0, card.id);
+  }
+
+  if (!session.queue.length) {
+    updateStreak();
+  }
+  save();
+  session.flipped = false;
+  render();
+}
+
+function renderSessionEnd(main) {
+  const mins = Math.max(1, Math.round((Date.now() - session.startedAt) / MIN));
+  const total = session.done;
+  main.innerHTML = `
+    <div class="review-wrap">
+      <div class="session-done">
+        <h2>Session complete! 🎉</h2>
+        <p>${total} card${total === 1 ? "" : "s"} reviewed in ${mins} min ·
+           ${session.again} needed repetition</p>
+        <button class="btn btn-primary" id="btn-done">Done</button>
+      </div>
+    </div>`;
+  $("#btn-done", main).onclick = exitReview;
+}
+
+function exitReview() {
+  session = null;
+  view = { name: "home", deckId: null };
+  render();
+}
+
+/* ---------- Keyboard ---------- */
+
+document.addEventListener("keydown", (e) => {
+  if ($("#modal").open) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+  if (view.name === "review" && session && currentCard()) {
+    if (e.key === "Escape") return exitReview();
+    if (e.key === " " || e.key === "Enter") {
+      e.preventDefault();
+      return session.flipped ? gradeCard(currentCard(), 2) : flip();
+    }
+    if (session.flipped && ["1", "2", "3", "4"].includes(e.key)) {
+      e.preventDefault();
+      return gradeCard(currentCard(), Number(e.key) - 1);
+    }
+  }
+  if (view.name === "deck" && e.key.toLowerCase() === "a" && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    addCardDialog(view.deckId);
+  }
+});
+
+/* ---------- Dialogs ---------- */
+
+const modal = $("#modal");
+const modalForm = $("#modal-form");
+
+function openModal(html) {
+  modalForm.innerHTML = html;
+  modal.showModal();
+  const first = modalForm.querySelector("input, textarea");
+  if (first) first.focus();
+}
+
+modalForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const action = modalForm.dataset.action;
+  if (action === "new-deck") submitNewDeck();
+  else if (action === "rename-deck") submitRenameDeck();
+  else if (action === "card") submitCard();
+});
+
+modal.addEventListener("click", (e) => {
+  if (e.target === modal) modal.close();
+});
+
+function fieldErr(name, show) {
+  const f = modalForm.querySelector(`[name="${name}"]`)?.closest(".field");
+  if (f) f.classList.toggle("invalid", show);
+  return !show;
+}
+
+function newDeckDialog() {
+  openModal(`
+    <div class="modal-inner">
+      <h2>New deck</h2>
+      <div class="field">
+        <label for="f-name">Deck name</label>
+        <input id="f-name" name="name" placeholder="e.g. Spanish vocabulary" autocomplete="off" />
+        <div class="error">Please enter a name.</div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary">Create deck</button>
+      </div>
+    </div>`);
+  modalForm.dataset.action = "new-deck";
+  $("#btn-cancel", modalForm).onclick = () => modal.close();
+}
+
+function submitNewDeck() {
+  const name = modalForm.elements.name.value.trim();
+  if (!fieldErr("name", !name)) return;
+  state.decks.push({ id: uid(), name, createdAt: Date.now() });
+  save();
+  modal.close();
+  view = { name: "deck", deckId: state.decks.at(-1).id };
+  render();
+  toast("Deck created");
+}
+
+function renameDeckDialog(deck) {
+  openModal(`
+    <div class="modal-inner">
+      <h2>Rename deck</h2>
+      <div class="field">
+        <label for="f-name">Deck name</label>
+        <input id="f-name" name="name" value="${esc(deck.name)}" autocomplete="off" />
+        <div class="error">Please enter a name.</div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </div>`);
+  modalForm.dataset.action = "rename-deck";
+  modalForm.dataset.deckId = deck.id;
+  $("#btn-cancel", modalForm).onclick = () => modal.close();
+}
+
+function submitRenameDeck() {
+  const deck = getDeck(modalForm.dataset.deckId);
+  const name = modalForm.elements.name.value.trim();
+  if (!deck) return modal.close();
+  if (!fieldErr("name", !name)) return;
+  deck.name = name;
+  save();
+  modal.close();
+  render();
+  toast("Deck renamed");
+}
+
+function deleteDeckDialog(deck) {
+  const n = deckCards(deck.id).length;
+  openModal(`
+    <div class="modal-inner">
+      <h2>Delete “${esc(deck.name)}”?</h2>
+      <p class="subtitle">This will also delete its ${n} card${n === 1 ? "" : "s"}. This cannot be undone.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="btn-confirm">Delete deck</button>
+      </div>
+    </div>`);
+  modalForm.dataset.action = "";
+  $("#btn-cancel", modalForm).onclick = () => modal.close();
+  $("#btn-confirm", modalForm).onclick = () => {
+    state.decks = state.decks.filter((d) => d.id !== deck.id);
+    state.cards = state.cards.filter((c) => c.deckId !== deck.id);
+    save();
+    modal.close();
+    view = { name: "home", deckId: null };
+    render();
+    toast("Deck deleted");
+  };
+}
+
+function addCardDialog(deckId) {
+  openModal(`
+    <div class="modal-inner">
+      <h2>Add card</h2>
+      <div class="field">
+        <div class="seg" id="type-seg">
+          <button type="button" data-type="basic" class="active">Basic</button>
+          <button type="button" data-type="cloze">Cloze</button>
+        </div>
+      </div>
+      <div class="field" data-for="front">
+        <label for="f-front">Front</label>
+        <textarea id="f-front" name="front" placeholder="Question…"></textarea>
+        <div class="error">The front cannot be empty.</div>
+      </div>
+      <div class="field" data-for="back">
+        <label for="f-back">Back</label>
+        <textarea id="f-back" name="back" placeholder="Answer…"></textarea>
+        <div class="error">The back cannot be empty.</div>
+      </div>
+      <p class="cloze-tip" hidden>Wrap the hidden part in <code>{{double braces}}</code>.<br>
+        Example: <code>The capital of France is {{Paris}}</code> — one card is created per cloze.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary">Add card</button>
+      </div>
+    </div>`);
+  modalForm.dataset.action = "card";
+  modalForm.dataset.deckId = deckId;
+  modalForm.dataset.editing = "";
+  modalForm.dataset.type = "basic";
+
+  const seg = $("#type-seg", modalForm);
+  seg.onclick = (e) => {
+    const btn = e.target.closest("[data-type]");
+    if (!btn) return;
+    modalForm.dataset.type = btn.dataset.type;
+    $$("button", seg).forEach((b) => b.classList.toggle("active", b === btn));
+    syncCardFields();
+  };
+  syncCardFields();
+  $("#btn-cancel", modalForm).onclick = () => modal.close();
+}
+
+function editCardDialog(card) {
+  addCardDialog(card.deckId);
+  modalForm.dataset.editing = card.id;
+  modalForm.dataset.type = card.type;
+  $("#type-seg button[data-type='basic']", modalForm).classList.toggle("active", card.type === "basic");
+  $("#type-seg button[data-type='cloze']", modalForm).classList.toggle("active", card.type === "cloze");
+  if (card.type === "cloze") {
+    modalForm.elements.front.value = card.front;
+  } else {
+    modalForm.elements.front.value = card.front;
+    modalForm.elements.back.value = card.back;
+  }
+  syncCardFields();
+  $(".modal-inner h2", modalForm).textContent = "Edit card";
+  $('button[type="submit"]', modalForm).textContent = "Save card";
+}
+
+function syncCardFields() {
+  const cloze = modalForm.dataset.type === "cloze";
+  $('[data-for="back"]', modalForm).hidden = cloze;
+  $(".cloze-tip", modalForm).hidden = !cloze;
+  $('[data-for="front"] label', modalForm).textContent = cloze
+    ? "Text with cloze deletions"
+    : "Front";
+  $('[data-for="front"] textarea', modalForm).placeholder = cloze
+    ? "The capital of France is {{Paris}}"
+    : "Question…";
+}
+
+function submitCard() {
+  const deckId = modalForm.dataset.deckId;
+  const editing = modalForm.dataset.editing;
+  const type = modalForm.dataset.type;
+  const front = modalForm.elements.front.value.trim();
+  const back = modalForm.elements.back.value.trim();
+
+  if (type === "cloze") {
+    const parts = clozeParts(front);
+    if (!fieldErr("front", !front || !parts.length)) return;
+  } else {
+    const okFront = fieldErr("front", !front);
+    const okBack = fieldErr("back", !back);
+    if (!okFront || !okBack) return;
+  }
+
+  if (editing) {
+    const card = state.cards.find((c) => c.id === editing);
+    if (card) {
+      if (type === "cloze") {
+        Object.assign(card, {
+          type,
+          front,
+          back: clozeParts(front)[0],
+          clozeIndex: 0,
+        });
+      } else {
+        Object.assign(card, { type, front, back });
+      }
+    }
+    toast("Card updated");
+  } else if (type === "cloze") {
+    const parts = clozeParts(front);
+    parts.forEach((part, idx) => {
+      state.cards.push({
+        id: uid(),
+        deckId,
+        type: "cloze",
+        front,
+        back: part,
+        clozeIndex: idx,
+        ease: 2.5,
+        interval: 0,
+        due: 0,
+        reps: 0,
+        lapses: 0,
+      });
+    });
+    toast(`Added ${parts.length} cloze card${parts.length === 1 ? "" : "s"}`);
+  } else {
+    state.cards.push({
+      id: uid(),
+      deckId,
+      type: "basic",
+      front,
+      back,
+      clozeIndex: 0,
+      ease: 2.5,
+      interval: 0,
+      due: 0,
+      reps: 0,
+      lapses: 0,
+    });
+    toast("Card added");
+  }
+
+  save();
+  modal.close();
+  render();
+}
+
+/* ---------- Toast ---------- */
+
+let toastTimer = null;
+function toast(msg) {
+  const el = $("#toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+}
+
+/* ---------- Wire up static UI ---------- */
+
+$("#btn-new-deck").onclick = newDeckDialog;
+$$(".nav [data-nav]").forEach((btn) => {
+  btn.onclick = () => {
+    view = { name: btn.dataset.nav, deckId: null };
+    render();
+  };
+});
+$$(".theme-switch button").forEach((btn) => {
+  btn.onclick = () => setTheme(btn.dataset.themeOpt);
+});
+
+/* ---------- Init ---------- */
+
+setTheme(state.theme);
+render();
