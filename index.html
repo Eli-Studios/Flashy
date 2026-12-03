@@ -29,10 +29,13 @@
 
       <div class="sidebar-section">
         <div class="section-header">
-          <span>Decks</span>
-          <button class="icon-btn" id="btn-new-deck" title="New deck" aria-label="New deck">+</button>
+          <span>Library</span>
+          <span class="section-actions">
+            <button class="icon-btn" id="btn-new-folder" title="New folder" aria-label="New folder">📁</button>
+            <button class="icon-btn" id="btn-new-page" title="New page" aria-label="New page">📄</button>
+          </span>
         </div>
-        <nav class="deck-list" id="deck-list"></nav>
+        <nav class="tree" id="node-list"></nav>
       </div>
 
       <div class="sidebar-footer">

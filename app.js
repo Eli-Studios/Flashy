@@ -29,19 +29,19 @@ const fmtDate = (iso) =>
     year: "numeric",
   });
 
-/* Exams: subject + date, with decks and individual cards assigned to them */
+/* Exams: subject + date, with pages and individual cards assigned to them */
 
 const getExam = (id) => state.exams.find((e) => e.id === id);
 
 function examCards(exam) {
   return state.cards.filter(
-    (c) => exam.deckIds.includes(c.deckId) || exam.cardIds.includes(c.id)
+    (c) => exam.pageIds.includes(c.nodeId) || exam.cardIds.includes(c.id)
   );
 }
 
 function cardExams(card) {
   return state.exams.filter(
-    (e) => e.deckIds.includes(card.deckId) || e.cardIds.includes(card.id)
+    (e) => e.pageIds.includes(card.nodeId) || e.cardIds.includes(card.id)
   );
 }
 
@@ -85,12 +85,12 @@ function fmtInterval(ms) {
 const STORAGE_KEY = "remflash.v1";
 
 let state = load();
-let view = { name: "home", deckId: null };
+let view = { name: "home", nodeId: null };
 let session = null; // active review session
 let viewHistory = []; // previous views, for the ← back buttons
 
 function sameView(a, b) {
-  return a.name === b.name && a.deckId === b.deckId && a.examId === b.examId;
+  return a.name === b.name && a.nodeId === b.nodeId && a.examId === b.examId;
 }
 
 function setView(v) {
@@ -101,7 +101,7 @@ function setView(v) {
 
 function goBack() {
   const prev = viewHistory.pop();
-  view = prev && !sameView(prev, view) ? prev : { name: "home", deckId: null };
+  view = prev && !sameView(prev, view) ? prev : { name: "home", nodeId: null };
   render();
 }
 
@@ -123,7 +123,7 @@ function defaults() {
   return {
     theme: "dark",
     typeAnswer: false,
-    decks: [],
+    nodes: [],
     cards: [],
     exams: [],
     streak: 0,
@@ -143,21 +143,47 @@ function load() {
   }
 }
 
-/* Older versions stored the exam date on each deck. */
+/* Older versions had flat decks; even older ones stored the exam date on each deck. */
 function migrate(s) {
   s.exams = s.exams || [];
   s.log = Array.isArray(s.log) ? s.log : [];
-  for (const deck of s.decks) {
-    if (deck.examDate) {
-      s.exams.push({
-        id: uid(),
-        subject: deck.name,
-        date: deck.examDate,
-        deckIds: [deck.id],
-        cardIds: [],
+  s.nodes = s.nodes || [];
+  if (s.decks?.length) {
+    for (const d of s.decks) {
+      s.nodes.push({
+        id: d.id,
+        parentId: null,
+        type: "page",
+        name: d.name,
+        createdAt: d.createdAt ?? Date.now(),
+        ...(d.typeAnswer !== undefined ? { typeAnswer: d.typeAnswer } : {}),
       });
-      delete deck.examDate;
+      if (d.examDate) {
+        s.exams.push({
+          id: uid(),
+          subject: d.name,
+          date: d.examDate,
+          pageIds: [d.id],
+          cardIds: [],
+        });
+        delete d.examDate;
+      }
     }
+  }
+  delete s.decks;
+  for (const c of s.cards) {
+    if (c.deckId !== undefined) {
+      c.nodeId = c.deckId;
+      delete c.deckId;
+    }
+  }
+  for (const e of s.exams) {
+    if (e.deckIds !== undefined) {
+      e.pageIds = e.deckIds;
+      delete e.deckIds;
+    }
+    e.pageIds = e.pageIds || [];
+    e.cardIds = e.cardIds || [];
   }
 }
 
@@ -167,39 +193,68 @@ function save() {
 
 function seed() {
   const s = defaults();
-  const deck = { id: uid(), name: "Welcome", createdAt: Date.now() };
-  s.decks.push(deck);
-  const mk = (front, back, due) => ({
+  const page = { id: uid(), parentId: null, type: "page", name: "Welcome", createdAt: Date.now() };
+  s.nodes.push(page);
+  const folder = {
     id: uid(),
-    deckId: deck.id,
+    parentId: null,
+    type: "folder",
+    name: "Example folder",
+    createdAt: Date.now(),
+  };
+  const demo = {
+    id: uid(),
+    parentId: folder.id,
+    type: "page",
+    name: "Example page",
+    createdAt: Date.now(),
+  };
+  s.nodes.push(folder, demo);
+  const mk = (nodeId, front, back) => ({
+    id: uid(),
+    nodeId,
     type: "basic",
     front,
     back,
     clozeIndex: 0,
     ease: 2.5,
     interval: 0,
-    due,
+    due: 0,
     reps: 0,
     lapses: 0,
   });
   s.cards.push(
     mk(
+      page.id,
       "How do you create a card?",
-      "Open a deck and click “Add card”. Cloze cards wrap text in {{double braces}}.",
-      0
+      "Open a page and click “Add card”. Cloze cards wrap text in {{double braces}}."
     ),
     mk(
+      page.id,
       "Want to type your answers?",
-      "Enable ⌨ Type answers — globally in the sidebar, per deck, or per card.",
-      0
+      "Enable ⌨ Type answers — globally in the sidebar, per page, or per card."
     ),
     mk(
+      page.id,
       "RemFlash schedules reviews using {{spaced repetition}}.",
-      "spaced repetition",
-      0
+      "spaced repetition"
     ),
-    mk("Keyboard: flip the card", "Space or Enter", 0),
-    mk("Keyboard: grade your answer", "1 Again · 2 Hard · 3 Good · 4 Easy", 0)
+    mk(page.id, "Keyboard: flip the card", "Space or Enter"),
+    mk(
+      page.id,
+      "Keyboard: grade your answer",
+      "1 Again · 2 Hard · 3 Good · 4 Easy"
+    ),
+    mk(
+      demo.id,
+      "How is the library organized?",
+      "Like a wiki — folders contain folders and pages, pages contain cards."
+    ),
+    mk(
+      demo.id,
+      "Studying a folder reviews…",
+      "…all cards in every page inside it, at any depth."
+    )
   );
   return s;
 }
@@ -217,24 +272,80 @@ function setTheme(theme) {
 
 /* ---------- Model ---------- */
 
-const getDeck = (id) => state.decks.find((d) => d.id === id);
-const deckCards = (deckId) => state.cards.filter((c) => c.deckId === deckId);
+const getNode = (id) => state.nodes.find((n) => n.id === id);
 
-/* Type-answer resolution: card override > deck override > global default */
+/* Children of a node (or the library root): folders first, then alphabetical */
+function childNodes(parentId) {
+  return state.nodes
+    .filter((n) => (n.parentId ?? null) === (parentId ?? null))
+    .sort((a, b) =>
+      a.type === b.type
+        ? a.name.localeCompare(b.name)
+        : a.type === "folder"
+          ? -1
+          : 1
+    );
+}
+
+const nodeCards = (pageId) => state.cards.filter((c) => c.nodeId === pageId);
+
+/* All pages below a folder, at any depth (excluding the folder itself) */
+function descendantPages(nodeId) {
+  const out = [];
+  const walk = (id) => {
+    for (const n of state.nodes.filter((x) => x.parentId === id)) {
+      if (n.type === "page") out.push(n);
+      else walk(n.id);
+    }
+  };
+  walk(nodeId);
+  return out;
+}
+
+/* Every card reachable from a node: its own cards (page) or all nested pages' cards (folder) */
+function subtreeCards(nodeId) {
+  const node = getNode(nodeId);
+  if (!node) return [];
+  return node.type === "page"
+    ? nodeCards(nodeId)
+    : descendantPages(nodeId).flatMap((p) => nodeCards(p.id));
+}
+
+const subtreeDue = (nodeId) =>
+  subtreeCards(nodeId).filter((c) => isDue(c) || isNew(c)).length;
+
+function nodePath(node) {
+  const parts = [];
+  let cur = node;
+  while (cur) {
+    parts.unshift(cur);
+    cur = getNode(cur.parentId) ?? null;
+  }
+  return parts;
+}
+
+const pathLabel = (nodeId) => {
+  const n = getNode(nodeId);
+  return n ? nodePath(n).map((x) => x.name).join(" / ") : "";
+};
+
+const nodeHasExam = (nodeId) => {
+  const node = getNode(nodeId);
+  if (!node) return false;
+  const pageIds = node.type === "page" ? [nodeId] : descendantPages(nodeId).map((p) => p.id);
+  return state.exams.some((e) => pageIds.some((id) => e.pageIds.includes(id)));
+};
+
+/* Type-answer resolution: card override > page override > global default */
 function typeAnswerFor(card) {
   if (card.typeAnswer !== undefined) return card.typeAnswer;
-  const deck = getCardDeck(card);
-  if (deck && deck.typeAnswer !== undefined) return deck.typeAnswer;
+  const page = getCardPage(card);
+  if (page && page.typeAnswer !== undefined) return page.typeAnswer;
   return !!state.typeAnswer;
 }
 
 const isDue = (c) => c.reps > 0 && c.due <= Date.now();
 const isNew = (c) => c.reps === 0;
-
-function dueCount(deckId = null) {
-  const cards = deckId ? deckCards(deckId) : state.cards;
-  return cards.filter((c) => isDue(c) || isNew(c)).length;
-}
 
 function cardStatus(c) {
   if (isNew(c)) return { label: "New", cls: "new" };
@@ -305,7 +416,7 @@ function render() {
   renderSidebar();
   const main = $("#main");
   if (view.name === "home") renderHome(main);
-  else if (view.name === "deck") renderDeck(main, view.deckId);
+  else if (view.name === "node") renderNode(main, view.nodeId);
   else if (view.name === "exam") renderExam(main, view.examId);
   else if (view.name === "exams") renderExams(main);
   else if (view.name === "stats") renderStats(main);
@@ -315,24 +426,51 @@ function render() {
 }
 
 function renderSidebar() {
-  const list = $("#deck-list");
+  const list = $("#node-list");
   list.innerHTML = "";
   const gt = $("#btn-global-type");
   gt.textContent = `⌨ Type answers: ${state.typeAnswer ? "On" : "Off"}`;
   gt.classList.toggle("toggled", !!state.typeAnswer);
-  for (const deck of state.decks) {
-    const n = dueCount(deck.id);
-    const btn = document.createElement("button");
-    btn.className = "deck-item" + (view.deckId === deck.id && view.name !== "review" ? " active" : "");
-    const hasExam = state.exams.some((e) => e.deckIds.includes(deck.id));
-    btn.innerHTML = `<span class="name">${esc(deck.name)}${hasExam ? " 📅" : ""}</span>
-      <span class="badge ${n ? "" : "zero"}">${n}</span>`;
-    btn.onclick = () => {
-      setView({ name: "deck", deckId: deck.id });
-      render();
-    };
-    list.appendChild(btn);
-  }
+  const addRows = (parentId, depth) => {
+    for (const node of childNodes(parentId)) {
+      const isFolder = node.type === "folder";
+      const n = subtreeDue(node.id);
+      const row = document.createElement("button");
+      row.className =
+        "tree-row" + (view.nodeId === node.id && view.name !== "review" ? " active" : "");
+      row.style.paddingLeft = `${0.65 + depth * 0.85}rem`;
+      row.innerHTML = `
+        <span class="twist ${isFolder ? (node.collapsed ? "closed" : "open") : "leaf"}" ${
+        isFolder ? 'data-twist="1" aria-label="Toggle folder"' : ""
+      }>
+          ${
+            isFolder
+              ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 6l6 6-6 6"/>
+              </svg>`
+              : ""
+          }
+        </span>
+        <span class="name">${isFolder ? "📁" : "📄"} ${esc(node.name)}${
+        nodeHasExam(node.id) ? " 📅" : ""
+      }</span>
+        <span class="badge ${n ? "" : "zero"}">${n}</span>`;
+      row.onclick = (e) => {
+        if (e.target.closest("[data-twist]")) {
+          node.collapsed = !node.collapsed;
+          save();
+          render();
+          return;
+        }
+        setView({ name: "node", nodeId: node.id });
+        render();
+      };
+      list.appendChild(row);
+      if (isFolder && !node.collapsed) addRows(node.id, depth + 1);
+    }
+  };
+  addRows(null, 0);
   $$(".nav [data-nav]").forEach((b) =>
     b.classList.toggle("active", b.dataset.nav === view.name)
   );
@@ -358,8 +496,8 @@ function renderHome(main) {
           <h1>${title}</h1>
           <p class="subtitle">${
             allStudied
-              ? "Everything studied — review it all again anytime."
-              : "Let’s get those cards reviewed."
+              ? "Everything studied \u2014 review it all again anytime."
+              : "Let\u2019s get those cards reviewed."
           }</p>
         </div>
         <div class="actions">
@@ -367,9 +505,10 @@ function renderHome(main) {
           <button class="btn btn-primary" id="btn-study-all" ${
             allStudied || due + fresh ? "" : "disabled"
           }>
-            ${allStudied ? `🔁 Study again (${total})` : `▶ Study all (${due + fresh})`}
+            ${allStudied ? `🔁 Study again (${total})` : `\u25b6 Study all (${due + fresh})`}
           </button>
-          <button class="btn btn-ghost" id="btn-new-deck-2">+ New deck</button>
+          <button class="btn btn-ghost" id="btn-new-folder-2">📁 Folder</button>
+          <button class="btn btn-ghost" id="btn-new-page-2">📄 Page</button>
         </div>
       </div>
 
@@ -391,11 +530,11 @@ function renderHome(main) {
               : 0;
             return `
           <button class="exam-chip" data-exam="${exam.id}">
-            <span class="name">📅 ${esc(exam.subject)} — ${fmtDate(exam.date)} · in ${
+            <span class="name">📅 ${esc(exam.subject)} \u2014 ${fmtDate(exam.date)} \u00b7 in ${
               info.daysLeft
             } day${info.daysLeft === 1 ? "" : "s"}</span>
             <span class="meta">${info.learned}/${info.total} learned${
-              info.fresh ? ` · ~${info.needPerDay} new/day` : " · all learned"
+              info.fresh ? ` \u00b7 ~${info.needPerDay} new/day` : " \u00b7 all learned"
             }</span>
             <div class="progress"><div class="progress-bar" style="width:${pct}%"></div></div>
           </button>`;
@@ -405,8 +544,8 @@ function renderHome(main) {
           : ""
       }
 
-      <div class="row-header"><h2>Decks</h2></div>
-      <div class="deck-grid" id="deck-grid"></div>
+      <div class="row-header"><h2>Library</h2></div>
+      <div class="deck-grid" id="node-grid"></div>
     </div>`;
 
   $$(".exam-chip", main).forEach((el) => {
@@ -417,28 +556,35 @@ function renderHome(main) {
   });
   $("#btn-new-exam", main).onclick = () => examDialog();
 
-  const grid = $("#deck-grid", main);
-  if (!state.decks.length) {
-    grid.innerHTML = `<div class="empty">No decks yet.<br>Create your first deck to start adding cards.</div>`;
+  const grid = $("#node-grid", main);
+  const roots = childNodes(null);
+  if (!roots.length) {
+    grid.innerHTML = `<div class="empty">Your library is empty.<br>Create a page to start adding cards.</div>`;
   }
-  for (const deck of state.decks) {
-    const cards = deckCards(deck.id);
-    const n = cards.filter((c) => isDue(c) || isNew(c)).length;
+  for (const node of roots) {
+    const isFolder = node.type === "folder";
+    const n = subtreeDue(node.id);
+    const count = isFolder
+      ? subtreeCards(node.id).length
+      : nodeCards(node.id).length;
     const el = document.createElement("button");
     el.className = "deck-card";
     el.innerHTML = `
-      <span class="name">${esc(deck.name)}</span>
-      <span class="meta">${cards.length} card${cards.length === 1 ? "" : "s"} ·
+      <span class="name">${isFolder ? "📁" : "📄"} ${esc(node.name)}</span>
+      <span class="meta">${isFolder
+        ? `${descendantPages(node.id).length} page${descendantPages(node.id).length === 1 ? "" : "s"} \u00b7 `
+        : ""}${count} card${count === 1 ? "" : "s"} \u00b7
         ${n ? `<strong>${n} to study</strong>` : "all caught up 🎉"}</span>`;
     el.onclick = () => {
-      setView({ name: "deck", deckId: deck.id });
+      setView({ name: "node", nodeId: node.id });
       render();
     };
     grid.appendChild(el);
   }
 
   $("#btn-study-all", main).onclick = () => startSession(null, allStudied);
-  $("#btn-new-deck-2", main).onclick = newDeckDialog;
+  $("#btn-new-folder-2", main).onclick = () => newNodeDialog("folder");
+  $("#btn-new-page-2", main).onclick = () => newNodeDialog("page");
 }
 
 function greeting() {
@@ -449,41 +595,144 @@ function greeting() {
   return "Good evening 🌆";
 }
 
-/* ---------- Deck view ---------- */
+/* ---------- Node view (folders & pages) ---------- */
 
-function renderDeck(main, deckId) {
-  const deck = getDeck(deckId);
-  if (!deck) {
-    view = { name: "home", deckId: null };
+function crumbsHtml(node) {
+  const path = nodePath(node);
+  const parts = [`<button class="crumb" data-crumb="">Home</button>`];
+  path.forEach((n, i) => {
+    parts.push(`<span class="crumb-sep">/</span>`);
+    parts.push(
+      i < path.length - 1
+        ? `<button class="crumb" data-crumb="${n.id}">${esc(n.name)}</button>`
+        : `<span class="crumb current">${esc(n.name)}</span>`
+    );
+  });
+  return `<nav class="crumbs" aria-label="Breadcrumb">${parts.join("")}</nav>`;
+}
+
+function bindCrumbs(main) {
+  $$(".crumb[data-crumb]", main).forEach((el) => {
+    el.onclick = () => {
+      setView(
+        el.dataset.crumb
+          ? { name: "node", nodeId: el.dataset.crumb }
+          : { name: "home", nodeId: null }
+      );
+      render();
+    };
+  });
+}
+
+function appendNodeCard(grid, node) {
+  const isFolder = node.type === "folder";
+  const count = isFolder
+    ? subtreeCards(node.id).length
+    : nodeCards(node.id).length;
+  const pages = isFolder ? descendantPages(node.id).length : 0;
+  const n = subtreeDue(node.id);
+  const el = document.createElement("button");
+  el.className = "deck-card";
+  el.innerHTML = `
+    <span class="name">${isFolder ? "📁" : "📄"} ${esc(node.name)}</span>
+    <span class="meta">${isFolder
+      ? `${pages} page${pages === 1 ? "" : "s"} \u00b7 `
+      : ""}${count} card${count === 1 ? "" : "s"} \u00b7
+      ${n ? `<strong>${n} to study</strong>` : "all caught up 🎉"}</span>`;
+  el.onclick = () => {
+    setView({ name: "node", nodeId: node.id });
+    render();
+  };
+  grid.appendChild(el);
+}
+
+function renderNode(main, nodeId) {
+  const node = getNode(nodeId);
+  if (!node) {
+    view = { name: "home", nodeId: null };
     return render();
   }
-  const cards = deckCards(deckId);
+  if (node.type === "folder") renderFolder(main, node);
+  else renderPage(main, node);
+}
+
+function renderFolder(main, folder) {
+  const pages = descendantPages(folder.id);
+  const cards = subtreeCards(folder.id);
+  const n = cards.filter((c) => isDue(c) || isNew(c)).length;
+  const allStudied = cards.length > 0 && n === 0;
+  const kids = childNodes(folder.id);
+
+  main.innerHTML = `
+    ${backBtnHtml()}
+    <div class="view">
+      ${crumbsHtml(folder)}
+      <div class="view-header">
+        <div>
+          <h1>📁 ${esc(folder.name)}</h1>
+          <p class="subtitle">${pages.length} page${pages.length === 1 ? "" : "s"} \u00b7
+            ${cards.length} card${cards.length === 1 ? "" : "s"} \u00b7
+            ${allStudied ? "all studied" : `${n} to study`}</p>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" id="btn-study" ${
+            cards.length ? "" : "disabled"
+          }>${allStudied ? "🔁 Study again" : "\u25b6 Study"}</button>
+          <button class="btn btn-ghost" id="btn-add-page">📄 Page</button>
+          <button class="btn btn-ghost" id="btn-add-folder">📁 Folder</button>
+          <button class="btn btn-ghost" id="btn-rename">Rename</button>
+          <button class="btn btn-danger" id="btn-delete-node">Delete</button>
+        </div>
+      </div>
+
+      <div class="deck-grid" id="node-grid"></div>
+    </div>`;
+
+  bindBack(main);
+  bindCrumbs(main);
+
+  const grid = $("#node-grid", main);
+  if (!kids.length) {
+    grid.innerHTML = `<div class="empty">This folder is empty.<br>Add a page or a subfolder to organize your cards.</div>`;
+  }
+  kids.forEach((child) => appendNodeCard(grid, child));
+
+  $("#btn-study", main).onclick = () => startSession(folder.id, allStudied);
+  $("#btn-add-page", main).onclick = () => newNodeDialog("page", folder.id);
+  $("#btn-add-folder", main).onclick = () => newNodeDialog("folder", folder.id);
+  $("#btn-rename", main).onclick = () => renameNodeDialog(folder);
+  $("#btn-delete-node", main).onclick = () => deleteNodeDialog(folder);
+}
+
+function renderPage(main, page) {
+  const cards = nodeCards(page.id);
   const n = cards.filter((c) => isDue(c) || isNew(c)).length;
   const allStudied = cards.length > 0 && n === 0;
 
   main.innerHTML = `
     ${backBtnHtml()}
     <div class="view">
+      ${crumbsHtml(page)}
       <div class="view-header">
         <div>
-          <h1>${esc(deck.name)}</h1>
-          <p class="subtitle">${cards.length} card${cards.length === 1 ? "" : "s"} · ${
-            allStudied ? "all studied" : `${n} to study`
-          }</p>
+          <h1>📄 ${esc(page.name)}</h1>
+          <p class="subtitle">${cards.length} card${cards.length === 1 ? "" : "s"} \u00b7 ${
+    allStudied ? "all studied" : `${n} to study`
+  }</p>
         </div>
         <div class="actions">
           <button class="btn btn-primary" id="btn-study" ${
             cards.length ? "" : "disabled"
-          }>${allStudied ? "🔁 Study again" : "▶ Study"}</button>
+          }>${allStudied ? "🔁 Study again" : "\u25b6 Study"}</button>
           <button class="btn btn-ghost" id="btn-add-card">+ Add card</button>
-          <button class="btn btn-ghost ${deck.typeAnswer ? "toggled" : ""}" id="btn-type"
-                  title="Type-answer mode for this deck: Default (follow global) → On → Off">
-            ⌨ Type answers: ${
-              deck.typeAnswer === undefined ? "Default" : deck.typeAnswer ? "On" : "Off"
+          <button class="btn btn-ghost ${page.typeAnswer ? "toggled" : ""}" id="btn-type"
+                  title="Type-answer mode for this page: Default (follow global) \u2192 On \u2192 Off">
+            \u2328 Type answers: ${
+              page.typeAnswer === undefined ? "Default" : page.typeAnswer ? "On" : "Off"
             }
           </button>
           <button class="btn btn-ghost" id="btn-rename">Rename</button>
-          <button class="btn btn-danger" id="btn-delete-deck">Delete</button>
+          <button class="btn btn-danger" id="btn-delete-node">Delete</button>
         </div>
       </div>
 
@@ -492,7 +741,7 @@ function renderDeck(main, deckId) {
 
   const list = $("#card-list", main);
   if (!cards.length) {
-    list.innerHTML = `<div class="empty">This deck is empty.<br>Click “Add card” to create your first card.</div>`;
+    list.innerHTML = `<div class="empty">This page is empty.<br>Click \u201cAdd card\u201d to create your first card.</div>`;
   }
   for (const card of cards) {
     const st = cardStatus(card);
@@ -504,14 +753,14 @@ function renderDeck(main, deckId) {
     if (card.typeAnswer !== undefined) {
       const flag = document.createElement("span");
       flag.className = "card-flag " + (card.typeAnswer ? "on" : "off");
-      flag.textContent = "⌨";
+      flag.textContent = "\u2328";
       flag.title = `Type answer: ${card.typeAnswer ? "On" : "Off"} (card override)`;
       row.appendChild(flag);
     }
     const edit = document.createElement("button");
     edit.className = "icon-btn";
     edit.title = "Edit card";
-    edit.textContent = "✏️";
+    edit.textContent = "\u270f\ufe0f";
     edit.onclick = () => editCardDialog(card);
     row.appendChild(edit);
     row.style.cursor = "pointer";
@@ -523,30 +772,32 @@ function renderDeck(main, deckId) {
   }
 
   bindBack(main);
-  $("#btn-study", main).onclick = () => startSession(deckId, allStudied);
-  $("#btn-add-card", main).onclick = () => addCardDialog(deckId);
+  bindCrumbs(main);
+  $("#btn-study", main).onclick = () => startSession(page.id, allStudied);
+  $("#btn-add-card", main).onclick = () => addCardDialog(page.id);
   $("#btn-type", main).onclick = () => {
-    deck.typeAnswer =
-      deck.typeAnswer === undefined ? true : deck.typeAnswer === true ? false : undefined;
+    page.typeAnswer =
+      page.typeAnswer === undefined ? true : page.typeAnswer === true ? false : undefined;
     save();
     render();
     toast(
-      deck.typeAnswer === undefined
-        ? "Deck follows the global setting"
-        : deck.typeAnswer
-          ? "Type answers enabled for this deck"
-          : "Type answers disabled for this deck"
+      page.typeAnswer === undefined
+        ? "Page follows the global setting"
+        : page.typeAnswer
+          ? "Type answers enabled for this page"
+          : "Type answers disabled for this page"
     );
   };
-  $("#btn-rename", main).onclick = () => renameDeckDialog(deck);
-  $("#btn-delete-deck", main).onclick = () => deleteDeckDialog(deck);
+  $("#btn-rename", main).onclick = () => renameNodeDialog(page);
+  $("#btn-delete-node", main).onclick = () => deleteNodeDialog(page);
 }
 
 /* ---------- Review ---------- */
 
-function startSession(deckId, cram = false) {
-  const base = deckId ? deckCards(deckId) : state.cards;
-  buildAndStart(base, cram, null);
+function startSession(nodeId, cram = false) {
+  const base = nodeId ? subtreeCards(nodeId) : state.cards;
+  const node = nodeId ? getNode(nodeId) : null;
+  buildAndStart(base, cram, node ? node.name : null);
 }
 
 function startExamSession(examId) {
@@ -577,7 +828,7 @@ function buildAndStart(base, cram, label) {
     flipped: false,
     startedAt: Date.now(),
   };
-  setView({ name: "review", deckId: null, examId: null });
+  setView({ name: "review", nodeId: null, examId: null });
   render();
 }
 
@@ -589,14 +840,14 @@ function renderReview(main) {
   const card = currentCard();
   if (!card) return renderSessionEnd(main);
 
-  const deck = getCardDeck(card);
+  const page = getCardPage(card);
   const typeOn = typeAnswerFor(card);
   main.innerHTML = `
     ${backBtnHtml()}
     <div class="review-wrap">
       <div class="progress"><div class="progress-bar" style="width:${(session.done / session.total) * 100}%"></div></div>
       <div class="progress-label">
-        <span>${esc(session.label || (deck ? deck.name : "All decks"))}</span>
+        <span>${esc(session.label || (page ? page.name : "All pages"))}</span>
         <span>${session.done} / ${session.total}</span>
       </div>
 
@@ -683,9 +934,9 @@ function renderExam(main, examId) {
     ? ` · learn ~${info.needPerDay} new card${info.needPerDay === 1 ? "" : "s"}/day to be ready`
     : " · all cards learned — keep up your reviews";
 
-  const assignedDecks = state.decks.filter((d) => exam.deckIds.includes(d.id));
-  const assignedDeckIds = new Set(assignedDecks.map((d) => d.id));
-  const looseCards = state.cards.filter((c) => !assignedDeckIds.has(c.deckId));
+  const pages = state.nodes.filter((n) => n.type === "page");
+  const assignedPageIds = new Set(exam.pageIds);
+  const looseCards = state.cards.filter((c) => !assignedPageIds.has(c.nodeId));
 
   main.innerHTML = `
     ${backBtnHtml()}
@@ -713,47 +964,47 @@ function renderExam(main, examId) {
         <div class="progress"><div class="progress-bar" style="width:${pct}%"></div></div>
       </div>
 
-      <div class="row-header"><h2>Decks</h2></div>
-      <div class="assign-list" id="deck-assign">
+      <div class="row-header"><h2>Pages</h2></div>
+      <div class="assign-list" id="page-assign">
         ${
-          state.decks.length
-            ? state.decks
+          pages.length
+            ? pages
                 .map(
-                  (d) => `
+                  (p) => `
           <label class="assign-row">
-            <input type="checkbox" data-deck-id="${d.id}" ${
-                    exam.deckIds.includes(d.id) ? "checked" : ""
+            <input type="checkbox" data-page-id="${p.id}" ${
+                    exam.pageIds.includes(p.id) ? "checked" : ""
                   } />
-            <span class="name">${esc(d.name)}</span>
-            <span class="meta">${deckCards(d.id).length} cards</span>
+            <span class="name">${esc(pathLabel(p.id))}</span>
+            <span class="meta">${nodeCards(p.id).length} cards</span>
           </label>`
                 )
                 .join("")
-            : `<div class="empty">No decks yet — create one first, or assign cards below.</div>`
+            : `<div class="empty">No pages yet — create one first, or assign cards below.</div>`
         }
       </div>
 
       <div class="row-header"><h2>Individual cards</h2></div>
       <p class="subtitle" style="margin-bottom:0.75rem;">
-        Cards from the decks above are already included — these are the rest.
+        Cards from the pages above are already included — these are the rest.
       </p>
       <div class="assign-list" id="card-assign">
         ${
           looseCards.length
             ? looseCards
                 .map((c) => {
-                  const d = getCardDeck(c);
+                  const p = getCardPage(c);
                   return `
           <label class="assign-row">
             <input type="checkbox" data-card-id="${c.id}" ${
                     exam.cardIds.includes(c.id) ? "checked" : ""
                   } />
             <span class="name">${renderSide(c.front)}</span>
-            <span class="meta">${d ? esc(d.name) : ""}</span>
+            <span class="meta">${p ? esc(pathLabel(p.id)) : ""}</span>
           </label>`;
                 })
                 .join("")
-            : `<div class="empty">All cards are covered through their decks.</div>`
+            : `<div class="empty">All cards are covered through their pages.</div>`
         }
       </div>
     </div>`;
@@ -763,10 +1014,10 @@ function renderExam(main, examId) {
   $("#btn-edit-exam", main).onclick = () => examDialog(exam);
   $("#btn-delete-exam", main).onclick = () => deleteExamDialog(exam);
 
-  $$("#deck-assign input", main).forEach((cb) => {
+  $$("#page-assign input", main).forEach((cb) => {
     cb.onchange = () => {
-      exam.deckIds = exam.deckIds.filter((id) => id !== cb.dataset.deckId);
-      if (cb.checked) exam.deckIds.push(cb.dataset.deckId);
+      exam.pageIds = exam.pageIds.filter((id) => id !== cb.dataset.pageId);
+      if (cb.checked) exam.pageIds.push(cb.dataset.pageId);
       save();
       render();
     };
@@ -846,8 +1097,8 @@ function renderExams(main) {
   $("#btn-new-exam-page", main).onclick = () => examDialog();
 }
 
-function getCardDeck(card) {
-  return state.decks.find((d) => d.id === card.deckId);
+function getCardPage(card) {
+  return state.nodes.find((n) => n.id === card.nodeId);
 }
 
 function answerHtml(card) {
@@ -1120,7 +1371,7 @@ function renderSessionEnd(main) {
 function exitReview() {
   session = null;
   const prev = viewHistory.pop();
-  view = prev && prev.name !== "review" ? prev : { name: "home", deckId: null };
+  view = prev && prev.name !== "review" ? prev : { name: "home", nodeId: null };
   render();
 }
 
@@ -1142,9 +1393,12 @@ document.addEventListener("keydown", (e) => {
       return gradeCard(currentCard(), Number(e.key) - 1);
     }
   }
-  if (view.name === "deck" && e.key.toLowerCase() === "a" && !e.ctrlKey && !e.metaKey) {
-    e.preventDefault();
-    addCardDialog(view.deckId);
+  if (view.name === "node" && e.key.toLowerCase() === "a" && !e.ctrlKey && !e.metaKey) {
+    const node = getNode(view.nodeId);
+    if (node?.type === "page") {
+      e.preventDefault();
+      addCardDialog(view.nodeId);
+    }
   }
 });
 
@@ -1163,8 +1417,8 @@ function openModal(html) {
 modalForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const action = modalForm.dataset.action;
-  if (action === "new-deck") submitNewDeck();
-  else if (action === "rename-deck") submitRenameDeck();
+  if (action === "new-node") submitNewNode();
+  else if (action === "rename-node") submitRenameNode();
   else if (action === "card") submitCard();
   else if (action === "exam") submitExam();
 });
@@ -1179,42 +1433,49 @@ function fieldErr(name, show) {
   return !show;
 }
 
-function newDeckDialog() {
+function newNodeDialog(type, parentId = null) {
+  const isPage = type === "page";
   openModal(`
     <div class="modal-inner">
-      <h2>New deck</h2>
+      <h2>New ${isPage ? "page" : "folder"}</h2>
       <div class="field">
-        <label for="f-name">Deck name</label>
-        <input id="f-name" name="name" placeholder="e.g. Spanish vocabulary" autocomplete="off" />
+        <label for="f-name">${isPage ? "Page" : "Folder"} name</label>
+        <input id="f-name" name="name" placeholder="${
+          isPage ? "e.g. Spanish vocabulary" : "e.g. School"
+        }" autocomplete="off" />
         <div class="error">Please enter a name.</div>
       </div>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
-        <button type="submit" class="btn btn-primary">Create deck</button>
+        <button type="submit" class="btn btn-primary">Create ${isPage ? "page" : "folder"}</button>
       </div>
     </div>`);
-  modalForm.dataset.action = "new-deck";
+  modalForm.dataset.action = "new-node";
+  modalForm.dataset.nodeType = type;
+  modalForm.dataset.parentId = parentId || "";
   $("#btn-cancel", modalForm).onclick = () => modal.close();
 }
 
-function submitNewDeck() {
+function submitNewNode() {
+  const type = modalForm.dataset.nodeType === "folder" ? "folder" : "page";
   const name = modalForm.elements.name.value.trim();
   if (!fieldErr("name", !name)) return;
-  state.decks.push({ id: uid(), name, createdAt: Date.now() });
+  const parentId = modalForm.dataset.parentId || null;
+  state.nodes.push({ id: uid(), parentId, type, name, createdAt: Date.now() });
   save();
   modal.close();
-  setView({ name: "deck", deckId: state.decks.at(-1).id });
+  setView({ name: "node", nodeId: state.nodes.at(-1).id });
   render();
-  toast("Deck created");
+  toast(type === "page" ? "Page created" : "Folder created");
 }
 
-function renameDeckDialog(deck) {
+function renameNodeDialog(node) {
   openModal(`
     <div class="modal-inner">
-      <h2>Rename deck</h2>
+      <h2>Rename ${node.type === "page" ? "page" : "folder"}</h2>
       <div class="field">
-        <label for="f-name">Deck name</label>
-        <input id="f-name" name="name" value="${esc(deck.name)}" autocomplete="off" />
+        <label for="f-name">Name</label>
+        <input id="f-name" name="name" value="${esc(node.name)}" autocomplete="off" />
         <div class="error">Please enter a name.</div>
       </div>
       <div class="modal-actions">
@@ -1222,54 +1483,71 @@ function renameDeckDialog(deck) {
         <button type="submit" class="btn btn-primary">Save</button>
       </div>
     </div>`);
-  modalForm.dataset.action = "rename-deck";
-  modalForm.dataset.deckId = deck.id;
+  modalForm.dataset.action = "rename-node";
+  modalForm.dataset.nodeId = node.id;
   $("#btn-cancel", modalForm).onclick = () => modal.close();
 }
 
-function submitRenameDeck() {
-  const deck = getDeck(modalForm.dataset.deckId);
+function submitRenameNode() {
+  const node = getNode(modalForm.dataset.nodeId);
   const name = modalForm.elements.name.value.trim();
-  if (!deck) return modal.close();
+  if (!node) return modal.close();
   if (!fieldErr("name", !name)) return;
-  deck.name = name;
+  node.name = name;
   save();
   modal.close();
   render();
-  toast("Deck renamed");
+  toast(node.type === "page" ? "Page renamed" : "Folder renamed");
 }
 
-function deleteDeckDialog(deck) {
-  const n = deckCards(deck.id).length;
+function deleteNodeDialog(node) {
+  const isPage = node.type === "page";
+  const cards = subtreeCards(node.id);
+  const pages = isPage ? 1 : descendantPages(node.id).length;
+  const folders = isPage ? 0 : state.nodes.filter((n) => n.parentId === node.id && n.type === "folder").length;
   openModal(`
     <div class="modal-inner">
-      <h2>Delete “${esc(deck.name)}”?</h2>
-      <p class="subtitle">This will also delete its ${n} card${n === 1 ? "" : "s"}. This cannot be undone.</p>
+      <h2>Delete “${esc(node.name)}”?</h2>
+      <p class="subtitle">${
+        isPage
+          ? `This will also delete its ${cards.length} card${cards.length === 1 ? "" : "s"}.`
+          : `This will delete ${pages} page${pages === 1 ? "" : "s"}${
+              folders ? ` and ${folders} subfolder${folders === 1 ? "" : "s"}` : ""
+            } with ${cards.length} card${cards.length === 1 ? "" : "s"} in total.`
+      } This cannot be undone.</p>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
-        <button type="button" class="btn btn-danger" id="btn-confirm">Delete deck</button>
+        <button type="button" class="btn btn-danger" id="btn-confirm">Delete ${isPage ? "page" : "folder"}</button>
       </div>
     </div>`);
   modalForm.dataset.action = "";
   $("#btn-cancel", modalForm).onclick = () => modal.close();
   $("#btn-confirm", modalForm).onclick = () => {
-    state.decks = state.decks.filter((d) => d.id !== deck.id);
-    state.cards = state.cards.filter((c) => c.deckId !== deck.id);
+    const doomed = new Set([node.id]);
+    const walk = (id) => {
+      for (const n of state.nodes.filter((x) => x.parentId === id)) {
+        doomed.add(n.id);
+        walk(n.id);
+      }
+    };
+    walk(node.id);
+    state.nodes = state.nodes.filter((n) => !doomed.has(n.id));
+    state.cards = state.cards.filter((c) => !doomed.has(c.nodeId));
     for (const exam of state.exams) {
-      exam.deckIds = exam.deckIds.filter((id) => id !== deck.id);
+      exam.pageIds = exam.pageIds.filter((id) => !doomed.has(id));
       exam.cardIds = exam.cardIds.filter(
-        (cid) => !state.cards.some((c) => c.id === cid)
+        (cid) => state.cards.some((c) => c.id === cid)
       );
     }
     save();
     modal.close();
-    setView({ name: "home", deckId: null });
+    setView({ name: "home", nodeId: null });
     render();
-    toast("Deck deleted");
+    toast(isPage ? "Page deleted" : "Folder deleted");
   };
 }
 
-function addCardDialog(deckId) {
+function addCardDialog(pageId) {
   openModal(`
     <div class="modal-inner">
       <h2>Add card</h2>
@@ -1298,7 +1576,7 @@ function addCardDialog(deckId) {
           <button type="button" data-ta="on">On</button>
           <button type="button" data-ta="off">Off</button>
         </div>
-        <div class="field-note">“Default” follows the deck setting, which follows the global one.</div>
+        <div class="field-note">“Default” follows the page setting, which follows the global one.</div>
       </div>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
@@ -1306,7 +1584,7 @@ function addCardDialog(deckId) {
       </div>
     </div>`);
   modalForm.dataset.action = "card";
-  modalForm.dataset.deckId = deckId;
+  modalForm.dataset.pageId = pageId;
   modalForm.dataset.editing = "";
   modalForm.dataset.type = "basic";
   modalForm.dataset.ta = "default";
@@ -1332,7 +1610,7 @@ function addCardDialog(deckId) {
 }
 
 function editCardDialog(card) {
-  addCardDialog(card.deckId);
+  addCardDialog(card.nodeId);
   modalForm.dataset.editing = card.id;
   modalForm.dataset.type = card.type;
   $("#type-seg button[data-type='basic']", modalForm).classList.toggle("active", card.type === "basic");
@@ -1366,7 +1644,7 @@ function syncCardFields() {
 }
 
 function submitCard() {
-  const deckId = modalForm.dataset.deckId;
+  const pageId = modalForm.dataset.pageId;
   const editing = modalForm.dataset.editing;
   const type = modalForm.dataset.type;
   const front = modalForm.elements.front.value.trim();
@@ -1404,7 +1682,7 @@ function submitCard() {
     parts.forEach((part, idx) => {
       state.cards.push({
         id: uid(),
-        deckId,
+        nodeId: pageId,
         type: "cloze",
         front,
         back: part,
@@ -1421,7 +1699,7 @@ function submitCard() {
   } else {
     state.cards.push({
       id: uid(),
-      deckId,
+      nodeId: pageId,
       type: "basic",
       front,
       back,
@@ -1489,13 +1767,13 @@ function submitExam() {
     render();
     toast("Exam updated");
   } else {
-    const exam = { id: uid(), subject, date, deckIds: [], cardIds: [] };
+    const exam = { id: uid(), subject, date, pageIds: [], cardIds: [] };
     state.exams.push(exam);
     save();
     modal.close();
     setView({ name: "exam", examId: exam.id });
     render();
-    toast("Exam created — now assign decks or cards");
+    toast("Exam created — now assign pages or cards");
   }
 }
 
@@ -1503,7 +1781,7 @@ function deleteExamDialog(exam) {
   openModal(`
     <div class="modal-inner">
       <h2>Delete “${esc(exam.subject)}”?</h2>
-      <p class="subtitle">Assigned decks and cards stay untouched. This cannot be undone.</p>
+      <p class="subtitle">Assigned pages and cards stay untouched. This cannot be undone.</p>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
         <button type="button" class="btn btn-danger" id="btn-confirm">Delete exam</button>
@@ -1534,10 +1812,11 @@ function toast(msg) {
 
 /* ---------- Wire up static UI ---------- */
 
-$("#btn-new-deck").onclick = newDeckDialog;
+$("#btn-new-page").onclick = () => newNodeDialog("page");
+$("#btn-new-folder").onclick = () => newNodeDialog("folder");
 $$(".nav [data-nav]").forEach((btn) => {
   btn.onclick = () => {
-    setView({ name: btn.dataset.nav, deckId: null });
+    setView({ name: btn.dataset.nav, nodeId: null });
     render();
   };
 });
