@@ -29,9 +29,32 @@ const fmtDate = (iso) =>
     year: "numeric",
   });
 
-function examInfo(deck) {
-  const end = new Date(deck.examDate + "T23:59:59").getTime();
-  const cards = deckCards(deck.id);
+/* Exams: subject + date, with decks and individual cards assigned to them */
+
+const getExam = (id) => state.exams.find((e) => e.id === id);
+
+function examCards(exam) {
+  return state.cards.filter(
+    (c) => exam.deckIds.includes(c.deckId) || exam.cardIds.includes(c.id)
+  );
+}
+
+function cardExams(card) {
+  return state.exams.filter(
+    (e) => e.deckIds.includes(card.deckId) || e.cardIds.includes(card.id)
+  );
+}
+
+function cardExamTs(card) {
+  const ends = cardExams(card)
+    .map((e) => new Date(e.date + "T23:59:59").getTime())
+    .filter((t) => t > Date.now());
+  return ends.length ? Math.min(...ends) : Infinity;
+}
+
+function examInfo(exam) {
+  const end = new Date(exam.date + "T23:59:59").getTime();
+  const cards = examCards(exam);
   const learned = cards.filter((c) => c.reps > 0).length;
   const fresh = cards.filter(isNew).length;
   const daysLeft = Math.max(0, Math.ceil((end - Date.now()) / DAY));
@@ -71,6 +94,7 @@ function defaults() {
     typeAnswer: false,
     decks: [],
     cards: [],
+    exams: [],
     streak: 0,
     lastStudyDay: null,
   };
@@ -79,10 +103,28 @@ function defaults() {
 function load() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return seed();
-    return { ...defaults(), ...JSON.parse(raw) };
+    const s = raw ? { ...defaults(), ...JSON.parse(raw) } : seed();
+    migrate(s);
+    return s;
   } catch {
     return seed();
+  }
+}
+
+/* Older versions stored the exam date on each deck. */
+function migrate(s) {
+  s.exams = s.exams || [];
+  for (const deck of s.decks) {
+    if (deck.examDate) {
+      s.exams.push({
+        id: uid(),
+        subject: deck.name,
+        date: deck.examDate,
+        deckIds: [deck.id],
+        cardIds: [],
+      });
+      delete deck.examDate;
+    }
   }
 }
 
@@ -228,6 +270,7 @@ function render() {
   const main = $("#main");
   if (view.name === "home") renderHome(main);
   else if (view.name === "deck") renderDeck(main, view.deckId);
+  else if (view.name === "exam") renderExam(main, view.examId);
   else if (view.name === "review") renderReview(main);
 }
 
@@ -241,7 +284,8 @@ function renderSidebar() {
     const n = dueCount(deck.id);
     const btn = document.createElement("button");
     btn.className = "deck-item" + (view.deckId === deck.id && view.name !== "review" ? " active" : "");
-    btn.innerHTML = `<span class="name">${esc(deck.name)}${deck.examDate ? " 📅" : ""}</span>
+    const hasExam = state.exams.some((e) => e.deckIds.includes(deck.id));
+    btn.innerHTML = `<span class="name">${esc(deck.name)}${hasExam ? " 📅" : ""}</span>
       <span class="badge ${n ? "" : "zero"}">${n}</span>`;
     btn.onclick = () => {
       view = { name: "deck", deckId: deck.id };
@@ -262,9 +306,8 @@ function renderHome(main) {
   const total = state.cards.length;
   const allStudied = total > 0 && due + fresh === 0;
   const title = greeting();
-  const exams = state.decks
-    .filter((d) => d.examDate)
-    .map((d) => ({ deck: d, info: examInfo(d) }))
+  const exams = state.exams
+    .map((e) => ({ exam: e, info: examInfo(e) }))
     .filter((x) => !x.info.passed)
     .sort((a, b) => a.info.end - b.info.end);
 
@@ -298,18 +341,18 @@ function renderHome(main) {
 
       ${
         exams.length
-          ? `<h2 style="margin-bottom:0.75rem;">Exam prep</h2>
+          ? `<div class="row-header"><h2>Exams</h2></div>
       <div class="exam-list">
         ${exams
-          .map(({ deck, info }) => {
+          .map(({ exam, info }) => {
             const pct = info.total
               ? Math.round((info.learned / info.total) * 100)
               : 0;
             return `
-          <button class="exam-chip" data-deck="${deck.id}">
-            <span class="name">📅 ${esc(deck.name)} — in ${info.daysLeft} day${
-              info.daysLeft === 1 ? "" : "s"
-            }</span>
+          <button class="exam-chip" data-exam="${exam.id}">
+            <span class="name">📅 ${esc(exam.subject)} — ${fmtDate(exam.date)} · in ${
+              info.daysLeft
+            } day${info.daysLeft === 1 ? "" : "s"}</span>
             <span class="meta">${info.learned}/${info.total} learned${
               info.fresh ? ` · ~${info.needPerDay} new/day` : " · all learned"
             }</span>
@@ -321,16 +364,20 @@ function renderHome(main) {
           : ""
       }
 
-      <h2 style="margin-bottom:0.75rem;">Decks</h2>
+      <div class="row-header">
+        <h2>Decks</h2>
+        <button class="btn btn-ghost" id="btn-new-exam">📅 New exam</button>
+      </div>
       <div class="deck-grid" id="deck-grid"></div>
     </div>`;
 
   $$(".exam-chip", main).forEach((el) => {
     el.onclick = () => {
-      view = { name: "deck", deckId: el.dataset.deck };
+      view = { name: "exam", examId: el.dataset.exam };
       render();
     };
   });
+  $("#btn-new-exam", main).onclick = () => examDialog();
 
   const grid = $("#deck-grid", main);
   if (!state.decks.length) {
@@ -375,7 +422,6 @@ function renderDeck(main, deckId) {
   const cards = deckCards(deckId);
   const n = cards.filter((c) => isDue(c) || isNew(c)).length;
   const allStudied = cards.length > 0 && n === 0;
-  const exam = deck.examDate ? examInfo(deck) : null;
 
   main.innerHTML = `
     <div class="view">
@@ -397,23 +443,10 @@ function renderDeck(main, deckId) {
               deck.typeAnswer === undefined ? "Default" : deck.typeAnswer ? "On" : "Off"
             }
           </button>
-          <button class="btn btn-ghost ${deck.examDate ? "toggled" : ""}" id="btn-exam"
-                  title="Set an exam date: new cards get paced and reviews are pulled in before it">
-            📅 ${deck.examDate ? fmtDate(deck.examDate) : "Exam"}
-          </button>
           <button class="btn btn-ghost" id="btn-rename">Rename</button>
           <button class="btn btn-danger" id="btn-delete-deck">Delete</button>
         </div>
       </div>
-
-      ${
-        exam && !exam.passed
-          ? examBannerHtml(deck, exam)
-          : exam && exam.passed
-            ? `<div class="exam-banner"><strong>📅 Exam date passed</strong>
-               <p>Update or remove the date to keep the scheduler useful.</p></div>`
-            : ""
-      }
 
       <div class="card-list" id="card-list"></div>
     </div>`;
@@ -465,7 +498,6 @@ function renderDeck(main, deckId) {
           : "Type answers disabled for this deck"
     );
   };
-  $("#btn-exam", main).onclick = () => examDateDialog(deck);
   $("#btn-rename", main).onclick = () => renameDeckDialog(deck);
   $("#btn-delete-deck", main).onclick = () => deleteDeckDialog(deck);
 }
@@ -474,25 +506,30 @@ function renderDeck(main, deckId) {
 
 function startSession(deckId, cram = false) {
   const base = deckId ? deckCards(deckId) : state.cards;
+  buildAndStart(base, cram, null);
+}
+
+function startExamSession(examId) {
+  const exam = getExam(examId);
+  if (exam) buildAndStart(examCards(exam), false, exam.subject);
+}
+
+function buildAndStart(base, cram, label) {
   const pool = cram ? base.slice() : base.filter((c) => isDue(c) || isNew(c));
   if (!pool.length) {
     toast("Nothing to study right now 🎉");
     return;
   }
-  // Due cards first (oldest due first), then new cards — the soonest exam's deck goes first.
+  // Due cards first (oldest due first), then new cards — the soonest exam goes first.
   // Cram sessions take all cards in order.
-  const examTs = (c) => {
-    const d = getCardDeck(c);
-    return d && d.examDate ? new Date(d.examDate + "T23:59:59").getTime() : Infinity;
-  };
   const queue = cram
     ? pool.map((c) => c.id)
     : [
         ...pool.filter(isDue).sort((a, b) => a.due - b.due),
-        ...pool.filter(isNew).sort((a, b) => examTs(a) - examTs(b)),
+        ...pool.filter(isNew).sort((a, b) => cardExamTs(a) - cardExamTs(b)),
       ].map((c) => c.id);
   session = {
-    deckId,
+    label,
     queue,
     total: queue.length,
     done: 0,
@@ -500,7 +537,7 @@ function startSession(deckId, cram = false) {
     flipped: false,
     startedAt: Date.now(),
   };
-  view = { name: "review", deckId };
+  view = { name: "review", deckId: null };
   render();
 }
 
@@ -518,7 +555,7 @@ function renderReview(main) {
     <div class="review-wrap">
       <div class="progress"><div class="progress-bar" style="width:${(session.done / session.total) * 100}%"></div></div>
       <div class="progress-label">
-        <span>${esc(deck ? deck.name : "All decks")}</span>
+        <span>${esc(session.label || (deck ? deck.name : "All decks"))}</span>
         <span>${session.done} / ${session.total}</span>
       </div>
 
@@ -591,19 +628,113 @@ function submitTyped() {
   render();
 }
 
-function examBannerHtml(deck, ex) {
-  const pct = ex.total ? Math.round((ex.learned / ex.total) * 100) : 0;
-  const pace = ex.fresh
-    ? ` · learn ~${ex.needPerDay} new card${ex.needPerDay === 1 ? "" : "s"}/day to be ready`
+function renderExam(main, examId) {
+  const exam = getExam(examId);
+  if (!exam) {
+    view = { name: "home", examId: null };
+    return render();
+  }
+  const info = examInfo(exam);
+  const studyable = examCards(exam).filter((c) => isDue(c) || isNew(c)).length;
+  const pct = info.total ? Math.round((info.learned / info.total) * 100) : 0;
+  const pace = info.fresh
+    ? ` · learn ~${info.needPerDay} new card${info.needPerDay === 1 ? "" : "s"}/day to be ready`
     : " · all cards learned — keep up your reviews";
-  return `
-    <div class="exam-banner">
-      <strong>📅 Exam ${fmtDate(deck.examDate)} — in ${ex.daysLeft} day${
-    ex.daysLeft === 1 ? "" : "s"
-  }</strong>
-      <p>${ex.learned} of ${ex.total} cards learned${pace}</p>
-      <div class="progress"><div class="progress-bar" style="width:${pct}%"></div></div>
+
+  const assignedDecks = state.decks.filter((d) => exam.deckIds.includes(d.id));
+  const assignedDeckIds = new Set(assignedDecks.map((d) => d.id));
+  const looseCards = state.cards.filter((c) => !assignedDeckIds.has(c.deckId));
+
+  main.innerHTML = `
+    <div class="view">
+      <div class="view-header">
+        <div>
+          <h1>📅 ${esc(exam.subject)}</h1>
+          <p class="subtitle">${
+            info.passed
+              ? `${fmtDate(exam.date)} — date passed`
+              : `${fmtDate(exam.date)} — in ${info.daysLeft} day${info.daysLeft === 1 ? "" : "s"}`
+          }</p>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" id="btn-study-exam" ${
+            studyable ? "" : "disabled"
+          }>▶ Study (${studyable})</button>
+          <button class="btn btn-ghost" id="btn-edit-exam">Edit</button>
+          <button class="btn btn-danger" id="btn-delete-exam">Delete</button>
+        </div>
+      </div>
+
+      <div class="exam-banner">
+        <strong>${info.learned} of ${info.total} assigned cards learned${pace}</strong>
+        <div class="progress"><div class="progress-bar" style="width:${pct}%"></div></div>
+      </div>
+
+      <div class="row-header"><h2>Decks</h2></div>
+      <div class="assign-list" id="deck-assign">
+        ${
+          state.decks.length
+            ? state.decks
+                .map(
+                  (d) => `
+          <label class="assign-row">
+            <input type="checkbox" data-deck-id="${d.id}" ${
+                    exam.deckIds.includes(d.id) ? "checked" : ""
+                  } />
+            <span class="name">${esc(d.name)}</span>
+            <span class="meta">${deckCards(d.id).length} cards</span>
+          </label>`
+                )
+                .join("")
+            : `<div class="empty">No decks yet — create one first, or assign cards below.</div>`
+        }
+      </div>
+
+      <div class="row-header" style="margin-top:1.5rem;"><h2>Individual cards</h2></div>
+      <p class="subtitle" style="margin-bottom:0.75rem;">
+        Cards from the decks above are already included — these are the rest.
+      </p>
+      <div class="assign-list" id="card-assign">
+        ${
+          looseCards.length
+            ? looseCards
+                .map((c) => {
+                  const d = getCardDeck(c);
+                  return `
+          <label class="assign-row">
+            <input type="checkbox" data-card-id="${c.id}" ${
+                    exam.cardIds.includes(c.id) ? "checked" : ""
+                  } />
+            <span class="name">${renderSide(c.front)}</span>
+            <span class="meta">${d ? esc(d.name) : ""}</span>
+          </label>`;
+                })
+                .join("")
+            : `<div class="empty">All cards are covered through their decks.</div>`
+        }
+      </div>
     </div>`;
+
+  $("#btn-study-exam", main).onclick = () => startExamSession(examId);
+  $("#btn-edit-exam", main).onclick = () => examDialog(exam);
+  $("#btn-delete-exam", main).onclick = () => deleteExamDialog(exam);
+
+  $$("#deck-assign input", main).forEach((cb) => {
+    cb.onchange = () => {
+      exam.deckIds = exam.deckIds.filter((id) => id !== cb.dataset.deckId);
+      if (cb.checked) exam.deckIds.push(cb.dataset.deckId);
+      save();
+      render();
+    };
+  });
+  $$("#card-assign input", main).forEach((cb) => {
+    cb.onchange = () => {
+      exam.cardIds = exam.cardIds.filter((id) => id !== cb.dataset.cardId);
+      if (cb.checked) exam.cardIds.push(cb.dataset.cardId);
+      save();
+      render();
+    };
+  });
 }
 
 function getCardDeck(card) {
@@ -663,11 +794,8 @@ function gradeCard(card, grade) {
   const s = schedule(card, grade);
 
   /* Exam scheduler: never push a review past the exam date */
-  const deck = getCardDeck(card);
-  if (deck && deck.examDate) {
-    const examEnd = new Date(deck.examDate + "T23:59:59").getTime();
-    if (examEnd > Date.now() && s.due > examEnd) s.due = examEnd;
-  }
+  const examEnd = cardExamTs(card);
+  if (examEnd !== Infinity && s.due > examEnd) s.due = examEnd;
   Object.assign(card, s, {
     reps: card.reps + 1,
     lapses: card.lapses + (grade === 0 ? 1 : 0),
@@ -751,7 +879,7 @@ modalForm.addEventListener("submit", (e) => {
   if (action === "new-deck") submitNewDeck();
   else if (action === "rename-deck") submitRenameDeck();
   else if (action === "card") submitCard();
-  else if (action === "exam") submitExamDate();
+  else if (action === "exam") submitExam();
 });
 
 modal.addEventListener("click", (e) => {
@@ -840,6 +968,12 @@ function deleteDeckDialog(deck) {
   $("#btn-confirm", modalForm).onclick = () => {
     state.decks = state.decks.filter((d) => d.id !== deck.id);
     state.cards = state.cards.filter((c) => c.deckId !== deck.id);
+    for (const exam of state.exams) {
+      exam.deckIds = exam.deckIds.filter((id) => id !== deck.id);
+      exam.cardIds = exam.cardIds.filter(
+        (cid) => !state.cards.some((c) => c.id === cid)
+      );
+    }
     save();
     modal.close();
     view = { name: "home", deckId: null };
@@ -1020,52 +1154,84 @@ function submitCard() {
   render();
 }
 
-function examDateDialog(deck) {
+function examDialog(exam = null) {
   openModal(`
     <div class="modal-inner">
-      <h2>Exam date</h2>
+      <h2>${exam ? "Edit exam" : "New exam"}</h2>
       <p class="subtitle" style="margin:-0.75rem 0 1rem;">
-        Optional. New cards are paced day by day, and reviews are pulled in before
-        the exam so everything is fresh.
+        New cards are paced day by day, and reviews are pulled in before the
+        exam so everything is fresh.
       </p>
       <div class="field">
-        <label for="f-exam">Date of your exam</label>
-        <input type="date" id="f-exam" name="exam" value="${deck.examDate || ""}" />
+        <label for="f-subject">Subject</label>
+        <input id="f-subject" name="subject" placeholder="e.g. History final" value="${
+          exam ? esc(exam.subject) : ""
+        }" autocomplete="off" />
+        <div class="error">Please enter a subject.</div>
+      </div>
+      <div class="field">
+        <label for="f-exam">Date</label>
+        <input type="date" id="f-exam" name="exam" value="${exam ? exam.date : ""}" />
+        <div class="error">Please pick a date.</div>
       </div>
       <div class="modal-actions">
-        ${
-          deck.examDate
-            ? `<button type="button" class="btn btn-danger" id="btn-clear-exam">Remove</button>`
-            : ""
-        }
         <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
-        <button type="submit" class="btn btn-primary">Save</button>
+        <button type="submit" class="btn btn-primary">${exam ? "Save" : "Create exam"}</button>
       </div>
     </div>`);
   modalForm.dataset.action = "exam";
-  modalForm.dataset.deckId = deck.id;
+  modalForm.dataset.editing = exam ? exam.id : "";
   $("#btn-cancel", modalForm).onclick = () => modal.close();
-  const clearBtn = $("#btn-clear-exam", modalForm);
-  if (clearBtn) {
-    clearBtn.onclick = () => {
-      deck.examDate = null;
-      save();
-      modal.close();
-      render();
-      toast("Exam date removed");
-    };
+}
+
+function submitExam() {
+  const subject = modalForm.elements.subject.value.trim();
+  const date = modalForm.elements.exam.value;
+  const okSubject = fieldErr("subject", !subject);
+  const okDate = fieldErr("exam", !date);
+  if (!okSubject || !okDate) return;
+
+  if (modalForm.dataset.editing) {
+    const exam = getExam(modalForm.dataset.editing);
+    if (exam) {
+      exam.subject = subject;
+      exam.date = date;
+    }
+    save();
+    modal.close();
+    render();
+    toast("Exam updated");
+  } else {
+    const exam = { id: uid(), subject, date, deckIds: [], cardIds: [] };
+    state.exams.push(exam);
+    save();
+    modal.close();
+    view = { name: "exam", examId: exam.id };
+    render();
+    toast("Exam created — now assign decks or cards");
   }
 }
 
-function submitExamDate() {
-  const deck = getDeck(modalForm.dataset.deckId);
-  if (!deck) return modal.close();
-  const value = modalForm.elements.exam.value;
-  deck.examDate = value || null;
-  save();
-  modal.close();
-  render();
-  toast(value ? `Exam scheduled for ${fmtDate(value)}` : "Exam date removed");
+function deleteExamDialog(exam) {
+  openModal(`
+    <div class="modal-inner">
+      <h2>Delete “${esc(exam.subject)}”?</h2>
+      <p class="subtitle">Assigned decks and cards stay untouched. This cannot be undone.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="btn-confirm">Delete exam</button>
+      </div>
+    </div>`);
+  modalForm.dataset.action = "";
+  $("#btn-cancel", modalForm).onclick = () => modal.close();
+  $("#btn-confirm", modalForm).onclick = () => {
+    state.exams = state.exams.filter((e) => e.id !== exam.id);
+    save();
+    modal.close();
+    view = { name: "home", examId: null };
+    render();
+    toast("Exam deleted");
+  };
 }
 
 /* ---------- Toast ---------- */

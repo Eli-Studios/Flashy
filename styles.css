@@ -466,6 +466,53 @@ textarea { resize: vertical; min-height: 5.5rem; }
 .exam-chip .name { font-weight: 700; }
 .exam-chip .meta { color: var(--text-muted); font-size: 0.85rem; }
 
+.row-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.row-header h2 { font-size: 1.2rem; }
+
+.assign-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-bottom: 1.5rem;
+}
+
+.assign-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.6rem 0.9rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.assign-row:hover { border-color: var(--accent); }
+.assign-row input[type="checkbox"] {
+  width: auto;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+.assign-row .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assign-row .meta {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
 /* ---------- Review ---------- */
 
 .review-wrap { max-width: 720px; margin: 0 auto; }
