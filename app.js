@@ -987,6 +987,7 @@ function renderStats(main) {
   const ret30 = retentionOf(log.filter((e) => e.t >= now - 30 * DAY));
   const gradeCounts = [0, 0, 0, 0];
   log.forEach((e) => gradeCounts[e.g]++);
+  const pctOfLog = (n) => (log.length ? Math.round((n / log.length) * 100) : 0);
   const gradeNames = ["Again", "Hard", "Good", "Easy"];
   const gradeColors = ["var(--again)", "var(--hard)", "var(--good)", "var(--easy)"];
 
@@ -1038,9 +1039,9 @@ function renderStats(main) {
         ${
           total
             ? `<div class="mem-bar">
-          <div class="seg seg-new" style="width:${pct(stages.new)}%"></div>
-          <div class="seg seg-short" style="width:${pct(stages.short)}%"></div>
-          <div class="seg seg-long" style="width:${pct(stages.long)}%"></div>
+          <div class="seg seg-new" style="flex:${stages.new}"></div>
+          <div class="seg seg-short" style="flex:${stages.short}"></div>
+          <div class="seg seg-long" style="flex:${stages.long}"></div>
         </div>`
             : `<div class="empty">No cards yet — start studying to build memory.</div>`
         }
@@ -1071,8 +1072,8 @@ function renderStats(main) {
                   (n, i) => `
         <div class="grade-row">
           <span class="grade-name">${n}</span>
-          <div class="grade-track"><div class="grade-fill" style="width:${pct(gradeCounts[i])}%; background:${gradeColors[i]}"></div></div>
-          <span class="grade-pct">${gradeCounts[i]} · ${pct(gradeCounts[i])}%</span>
+          <div class="grade-track"><div class="grade-fill" style="width:${pctOfLog(gradeCounts[i])}%; background:${gradeColors[i]}"></div></div>
+          <span class="grade-pct">${gradeCounts[i]} · ${pctOfLog(gradeCounts[i])}%</span>
         </div>`
                 )
                 .join("")
