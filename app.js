@@ -106,7 +106,7 @@ function goBack() {
 }
 
 function backBtnHtml() {
-  return `<button class="back-btn" id="btn-back" title="Back" aria-label="Back">
+  return `<button class="back-btn" id="btn-back" aria-label="Back">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/>
@@ -455,7 +455,8 @@ function renderDeck(main, deckId) {
 
   main.innerHTML = `
     <div class="view">
-      ${backBtnHtml()}
+    ${backBtnHtml()}
+    <div class="view">
       <div class="view-header">
         <div>
           <h1>${esc(deck.name)}</h1>
@@ -584,8 +585,8 @@ function renderReview(main) {
   const deck = getCardDeck(card);
   const typeOn = typeAnswerFor(card);
   main.innerHTML = `
+    ${backBtnHtml()}
     <div class="review-wrap">
-      ${backBtnHtml()}
       <div class="progress"><div class="progress-bar" style="width:${(session.done / session.total) * 100}%"></div></div>
       <div class="progress-label">
         <span>${esc(session.label || (deck ? deck.name : "All decks"))}</span>
@@ -681,7 +682,8 @@ function renderExam(main, examId) {
 
   main.innerHTML = `
     <div class="view">
-      ${backBtnHtml()}
+    ${backBtnHtml()}
+    <div class="view">
       <div class="view-header">
         <div>
           <h1>📅 ${esc(exam.subject)}</h1>
@@ -780,7 +782,8 @@ function renderExams(main) {
 
   main.innerHTML = `
     <div class="view">
-      ${backBtnHtml()}
+    ${backBtnHtml()}
+    <div class="view">
       <div class="view-header">
         <div>
           <h1>Exams</h1>
