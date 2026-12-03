@@ -271,6 +271,7 @@ function render() {
   if (view.name === "home") renderHome(main);
   else if (view.name === "deck") renderDeck(main, view.deckId);
   else if (view.name === "exam") renderExam(main, view.examId);
+  else if (view.name === "exams") renderExams(main);
   else if (view.name === "review") renderReview(main);
 }
 
@@ -323,6 +324,7 @@ function renderHome(main) {
           }</p>
         </div>
         <div class="actions">
+          <button class="btn btn-ghost" id="btn-new-exam">📅 New exam</button>
           <button class="btn btn-primary" id="btn-study-all" ${
             allStudied || due + fresh ? "" : "disabled"
           }>
@@ -364,10 +366,7 @@ function renderHome(main) {
           : ""
       }
 
-      <div class="row-header">
-        <h2>Decks</h2>
-        <button class="btn btn-ghost" id="btn-new-exam">📅 New exam</button>
-      </div>
+      <div class="row-header"><h2>Decks</h2></div>
       <div class="deck-grid" id="deck-grid"></div>
     </div>`;
 
@@ -735,6 +734,69 @@ function renderExam(main, examId) {
       render();
     };
   });
+}
+
+function renderExams(main) {
+  const exams = state.exams
+    .map((e) => ({ exam: e, info: examInfo(e) }))
+    .sort((a, b) => a.info.end - b.info.end);
+
+  main.innerHTML = `
+    <div class="view">
+      <div class="view-header">
+        <div>
+          <h1>Exams</h1>
+          <p class="subtitle">${
+            exams.length
+              ? "Your exams at a glance."
+              : "Schedule an exam to pace your learning."
+          }</p>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" id="btn-new-exam-page">📅 New exam</button>
+        </div>
+      </div>
+
+      <div class="exam-list">
+        ${
+          exams.length
+            ? exams
+                .map(({ exam, info }) => {
+                  const pct = info.total
+                    ? Math.round((info.learned / info.total) * 100)
+                    : 0;
+                  return `
+          <button class="exam-chip" data-exam="${exam.id}">
+            <span class="name">📅 ${esc(exam.subject)} — ${fmtDate(
+                    exam.date
+                  )} · ${
+                    info.passed
+                      ? "date passed"
+                      : `in ${info.daysLeft} day${
+                          info.daysLeft === 1 ? "" : "s"
+                        }`
+                  }</span>
+            <span class="meta">${info.learned}/${info.total} learned${
+                    info.fresh
+                      ? ` · ~${info.needPerDay} new/day`
+                      : " · all learned"
+                  }</span>
+            <div class="progress"><div class="progress-bar" style="width:${pct}%"></div></div>
+          </button>`;
+                })
+                .join("")
+            : `<div class="empty">No exams yet.<br>Click “📅 New exam” to schedule one.</div>`
+        }
+      </div>
+    </div>`;
+
+  $$(".exam-chip", main).forEach((el) => {
+    el.onclick = () => {
+      view = { name: "exam", examId: el.dataset.exam };
+      render();
+    };
+  });
+  $("#btn-new-exam-page", main).onclick = () => examDialog();
 }
 
 function getCardDeck(card) {
