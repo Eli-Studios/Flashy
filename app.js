@@ -292,6 +292,10 @@ function renderDeck(main, deckId) {
         <div class="actions">
           <button class="btn btn-primary" id="btn-study" ${n ? "" : "disabled"}>▶ Study</button>
           <button class="btn btn-ghost" id="btn-add-card">+ Add card</button>
+          <button class="btn btn-ghost ${deck.typeAnswer ? "toggled" : ""}" id="btn-type"
+                  title="Ask to type the answer before revealing it">
+            ⌨ Type answers: ${deck.typeAnswer ? "On" : "Off"}
+          </button>
           <button class="btn btn-ghost" id="btn-rename">Rename</button>
           <button class="btn btn-danger" id="btn-delete-deck">Delete</button>
         </div>
@@ -327,6 +331,12 @@ function renderDeck(main, deckId) {
 
   $("#btn-study", main).onclick = () => startSession(deckId);
   $("#btn-add-card", main).onclick = () => addCardDialog(deckId);
+  $("#btn-type", main).onclick = () => {
+    deck.typeAnswer = !deck.typeAnswer;
+    save();
+    render();
+    toast(deck.typeAnswer ? "Type answers enabled for this deck" : "Type answers disabled for this deck");
+  };
   $("#btn-rename", main).onclick = () => renameDeckDialog(deck);
   $("#btn-delete-deck", main).onclick = () => deleteDeckDialog(deck);
 }
@@ -366,6 +376,7 @@ function renderReview(main) {
   if (!card) return renderSessionEnd(main);
 
   const deck = getCardDeck(card);
+  const typeOn = !!(deck && deck.typeAnswer);
   main.innerHTML = `
     <div class="review-wrap">
       <div class="progress"><div class="progress-bar" style="width:${(session.done / session.total) * 100}%"></div></div>
@@ -379,9 +390,13 @@ function renderReview(main) {
         <div class="content">${
           session.flipped ? answerHtml(card) : renderSide(card.front)
         }</div>
-        ${session.flipped ? "" : `<span class="hint">Click or press Space to reveal</span>`}
+        ${typedFeedbackHtml()}
+        ${session.flipped ? "" : `<span class="hint">${
+          typeOn ? "Type the answer below, or click the card to reveal" : "Click or press Space to reveal"
+        }</span>`}
       </div>
 
+      ${!session.flipped && typeOn ? typeRowHtml() : ""}
       ${session.flipped ? gradeRowHtml(card) : ""}
       <div style="text-align:center; margin-top:1.25rem;">
         <button class="btn btn-ghost" id="btn-exit">✕ Exit review</button>
@@ -390,7 +405,53 @@ function renderReview(main) {
 
   $("#flashcard", main).onclick = flip;
   $("#btn-exit", main).onclick = exitReview;
+  if (!session.flipped && typeOn) {
+    const ti = $("#type-input", main);
+    ti.focus();
+    ti.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        submitTyped();
+      }
+    });
+    $("#btn-check", main).onclick = submitTyped;
+  }
   if (session.flipped) bindGradeButtons(main, card);
+}
+
+function typeRowHtml() {
+  return `
+    <div class="type-row">
+      <input id="type-input" autocomplete="off" autocapitalize="off" spellcheck="false"
+             placeholder="Type the answer, then press Enter" />
+      <button class="btn btn-primary" id="btn-check">Check</button>
+    </div>`;
+}
+
+function typedFeedbackHtml() {
+  if (!session.flipped || session.typed === undefined) return "";
+  return session.typedOk
+    ? `<div class="typed-feedback correct">✔ Correct</div>`
+    : `<div class="typed-feedback wrong">✘ You typed: ${esc(session.typed)}</div>`;
+}
+
+function normAnswer(s) {
+  return s
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[.,!?;:'"„“”()\[\]]+/g, "");
+}
+
+function submitTyped() {
+  const card = currentCard();
+  if (!session || session.flipped || !card) return;
+  const input = $("#type-input");
+  session.typed = input ? input.value : "";
+  session.typedOk = normAnswer(session.typed) === normAnswer(card.back || "");
+  session.flipped = true;
+  render();
 }
 
 function getCardDeck(card) {
@@ -445,6 +506,8 @@ function flip() {
 }
 
 function gradeCard(card, grade) {
+  session.typed = undefined;
+  session.typedOk = undefined;
   const s = schedule(card, grade);
   Object.assign(card, s, {
     reps: card.reps + 1,

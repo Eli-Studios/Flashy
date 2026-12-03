@@ -20,6 +20,7 @@ Everything (decks, cards, scheduling, theme) is stored in your browser's `localS
   - *Basic* — front / back.
   - *Cloze* — wrap text in `{{double braces}}`; one card is generated per cloze, e.g. `The capital of France is {{Paris}}`.
 - **Spaced repetition** — an SM-2 inspired scheduler with Again / Hard / Good / Easy grades. The next interval is previewed on each button.
+- **Type answer mode (opt-in)** — toggle “⌨ Type answers” in a deck to type each answer before revealing it. Answers are compared case-insensitively, ignoring punctuation and extra spaces, with instant correct/incorrect feedback.
 - **Keyboard-first review** — `Space`/`Enter` flips, `1–4` grade, `Esc` exits. Press `A` on a deck view to add a card.
 - **Stats** — due now, new cards, total cards, and a study streak.
 

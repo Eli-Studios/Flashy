@@ -299,6 +299,12 @@ textarea { resize: vertical; min-height: 5.5rem; }
 .btn-danger { background: var(--again-soft); color: var(--again); }
 .btn-danger:hover { filter: brightness(1.05); }
 
+.btn.toggled {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .icon-btn {
@@ -473,6 +479,21 @@ textarea { resize: vertical; min-height: 5.5rem; }
 }
 
 .hint { color: var(--text-muted); font-size: 0.85rem; }
+
+/* ---------- Type answer ---------- */
+
+.type-row {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+
+.type-row input { text-align: center; }
+.type-row .btn { flex-shrink: 0; }
+
+.typed-feedback { font-weight: 700; margin-top: 0.5rem; }
+.typed-feedback.correct { color: var(--good); }
+.typed-feedback.wrong { color: var(--again); overflow-wrap: anywhere; }
 
 .grade-row {
   display: grid;
