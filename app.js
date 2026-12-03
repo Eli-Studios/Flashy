@@ -462,7 +462,6 @@ function renderDeck(main, deckId) {
   const allStudied = cards.length > 0 && n === 0;
 
   main.innerHTML = `
-    <div class="view">
     ${backBtnHtml()}
     <div class="view">
       <div class="view-header">
@@ -689,7 +688,6 @@ function renderExam(main, examId) {
   const looseCards = state.cards.filter((c) => !assignedDeckIds.has(c.deckId));
 
   main.innerHTML = `
-    <div class="view">
     ${backBtnHtml()}
     <div class="view">
       <div class="view-header">
@@ -735,7 +733,7 @@ function renderExam(main, examId) {
         }
       </div>
 
-      <div class="row-header" style="margin-top:1.5rem;"><h2>Individual cards</h2></div>
+      <div class="row-header"><h2>Individual cards</h2></div>
       <p class="subtitle" style="margin-bottom:0.75rem;">
         Cards from the decks above are already included — these are the rest.
       </p>
@@ -789,7 +787,6 @@ function renderExams(main) {
     .sort((a, b) => a.info.end - b.info.end);
 
   main.innerHTML = `
-    <div class="view">
     ${backBtnHtml()}
     <div class="view">
       <div class="view-header">
@@ -1024,8 +1021,8 @@ function renderStats(main) {
   );
 
   main.innerHTML = `
+    ${backBtnHtml()}
     <div class="view">
-      ${backBtnHtml()}
       <div class="view-header">
         <div>
           <h1>📊 Statistics</h1>
