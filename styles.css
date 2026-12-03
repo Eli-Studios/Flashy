@@ -424,6 +424,48 @@ textarea { resize: vertical; min-height: 5.5rem; }
   text-align: center;
 }
 
+/* ---------- Exam scheduler ---------- */
+
+.exam-banner {
+  background: var(--good-soft);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--good);
+  border-radius: var(--radius);
+  padding: 0.9rem 1.1rem;
+  margin-bottom: 1.25rem;
+}
+
+.exam-banner p {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  margin-top: 0.15rem;
+}
+
+.exam-banner .progress { margin-top: 0.6rem; }
+
+.exam-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 1.75rem;
+}
+
+.exam-chip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.75rem 1rem;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  transition: border-color 0.15s ease;
+}
+
+.exam-chip:hover { border-color: var(--accent); }
+.exam-chip .name { font-weight: 700; }
+.exam-chip .meta { color: var(--text-muted); font-size: 0.85rem; }
+
 /* ---------- Review ---------- */
 
 .review-wrap { max-width: 720px; margin: 0 auto; }

@@ -27,6 +27,7 @@ Everything (decks, cards, scheduling, theme) is stored in your browser's `localS
   - *Card* — the “Type answer” segment in the add/edit card dialog overrides per card (marked with a ⌨ flag in the card list).
   - Precedence: **card > deck > global**. Answers are compared case-insensitively, ignoring punctuation and extra spaces, with instant correct/incorrect feedback.
 - **Keyboard-first review** — `Space`/`Enter` flips, `1–4` grade, `Esc` exits. Press `A` on a deck view to add a card.
+- **Exam scheduler** — set an optional exam date on a deck (📅 button). New cards get a daily pace target (“learn ~5 new cards/day”), the Home screen shows an exam-prep countdown with progress, “Study all” serves new cards from the nearest exam first, and reviews are automatically pulled in before the exam so nothing slips past it.
 - **Stats** — due now, new cards, total cards, and a study streak.
 
 ## Files
