@@ -184,6 +184,19 @@ textarea { resize: vertical; min-height: 5.5rem; }
   color: var(--text-muted);
 }
 
+.section-title {
+  padding: 0.2rem 0.35rem;
+  margin: -0.2rem -0.35rem;
+  border-radius: var(--radius);
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+}
+
+.section-title:hover { background: var(--surface-hover); color: var(--text); }
+
 .tree { overflow-y: auto; }
 
 .section-actions { display: flex; gap: 0.25rem; }
@@ -227,6 +240,35 @@ textarea { resize: vertical; min-height: 5.5rem; }
 
 .tree-row .twist.open svg { transform: rotate(90deg); }
 .tree-row .twist.closed svg { transform: rotate(0deg); }
+
+.dragging { opacity: 0.45; }
+
+.drop-target {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+
+.drop-root {
+  outline: 2px dashed var(--accent);
+  outline-offset: -4px;
+  border-radius: var(--radius);
+}
+
+.lib-tree {
+  min-height: 320px;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.lib-tree .tree-row {
+  padding-top: 0.6rem;
+  padding-bottom: 0.6rem;
+  font-size: 0.95rem;
+}
 
 .badge {
   flex-shrink: 0;

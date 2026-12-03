@@ -336,6 +336,73 @@ const nodeHasExam = (nodeId) => {
   return state.exams.some((e) => pageIds.some((id) => e.pageIds.includes(id)));
 };
 
+function isDescendantId(ancestorId, id) {
+  let cur = getNode(id);
+  while (cur) {
+    if (cur.parentId === ancestorId) return true;
+    cur = getNode(cur.parentId);
+  }
+  return false;
+}
+
+/* Drag & drop: reparent a node into a folder (parentId) or to the top level (null) */
+function moveNode(id, parentId) {
+  const node = getNode(id);
+  if (!node) return;
+  const target = parentId ? getNode(parentId) : null;
+  if (parentId && (!target || target.type !== "folder")) return;
+  if (id === parentId || (parentId && isDescendantId(id, parentId))) {
+    toast("A folder can't be moved into itself");
+    return;
+  }
+  if ((node.parentId ?? null) === (parentId ?? null)) return;
+  node.parentId = parentId || null;
+  if (target) target.collapsed = false;
+  save();
+  render();
+  toast(
+    parentId
+      ? `Moved "${node.name}" into "${target.name}"`
+      : `Moved "${node.name}" to the top level`
+  );
+}
+
+function makeDrop(el, onDrop) {
+  el.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    el.classList.add("drop-target");
+  });
+  el.addEventListener("dragleave", () => el.classList.remove("drop-target"));
+  el.addEventListener("drop", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    el.classList.remove("drop-target");
+    onDrop(e.dataTransfer.getData("text/plain"));
+  });
+}
+
+/* Dropping on this element's own empty space moves the node to the top level */
+function attachRootDrop(el) {
+  if (el.dataset.rootDrop) return;
+  el.dataset.rootDrop = "1";
+  el.addEventListener("dragover", (e) => {
+    if (e.target !== el) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    el.classList.add("drop-root");
+  });
+  el.addEventListener("dragleave", (e) => {
+    if (e.target === el) el.classList.remove("drop-root");
+  });
+  el.addEventListener("drop", (e) => {
+    if (e.target !== el) return;
+    e.preventDefault();
+    el.classList.remove("drop-root");
+    moveNode(e.dataTransfer.getData("text/plain"), null);
+  });
+}
+
 /* Type-answer resolution: card override > page override > global default */
 function typeAnswerFor(card) {
   if (card.typeAnswer !== undefined) return card.typeAnswer;
@@ -416,6 +483,7 @@ function render() {
   renderSidebar();
   const main = $("#main");
   if (view.name === "home") renderHome(main);
+  else if (view.name === "library") renderLibrary(main);
   else if (view.name === "node") renderNode(main, view.nodeId);
   else if (view.name === "exam") renderExam(main, view.examId);
   else if (view.name === "exams") renderExams(main);
@@ -425,12 +493,9 @@ function render() {
   renderedView = { ...view };
 }
 
-function renderSidebar() {
-  const list = $("#node-list");
-  list.innerHTML = "";
-  const gt = $("#btn-global-type");
-  gt.textContent = `⌨ Type answers: ${state.typeAnswer ? "On" : "Off"}`;
-  gt.classList.toggle("toggled", !!state.typeAnswer);
+/* Shared tree renderer for the sidebar and the Library page */
+function buildTree(container, opts = {}) {
+  container.innerHTML = "";
   const addRows = (parentId, depth) => {
     for (const node of childNodes(parentId)) {
       const isFolder = node.type === "folder";
@@ -466,11 +531,28 @@ function renderSidebar() {
         setView({ name: "node", nodeId: node.id });
         render();
       };
-      list.appendChild(row);
+      if (opts.dnd) {
+        row.draggable = true;
+        row.addEventListener("dragstart", (e) => {
+          e.dataTransfer.setData("text/plain", node.id);
+          e.dataTransfer.effectAllowed = "move";
+          row.classList.add("dragging");
+        });
+        row.addEventListener("dragend", () => row.classList.remove("dragging"));
+        if (isFolder) makeDrop(row, (id) => moveNode(id, node.id));
+      }
+      container.appendChild(row);
       if (isFolder && !node.collapsed) addRows(node.id, depth + 1);
     }
   };
   addRows(null, 0);
+}
+
+function renderSidebar() {
+  buildTree($("#node-list"), { dnd: true });
+  const gt = $("#btn-global-type");
+  gt.textContent = `⌨ Type answers: ${state.typeAnswer ? "On" : "Off"}`;
+  gt.classList.toggle("toggled", !!state.typeAnswer);
   $$(".nav [data-nav]").forEach((b) =>
     b.classList.toggle("active", b.dataset.nav === view.name)
   );
@@ -507,8 +589,6 @@ function renderHome(main) {
           }>
             ${allStudied ? `🔁 Study again (${total})` : `\u25b6 Study all (${due + fresh})`}
           </button>
-          <button class="btn btn-ghost" id="btn-new-folder-2">📁 Folder</button>
-          <button class="btn btn-ghost" id="btn-new-page-2">📄 Page</button>
         </div>
       </div>
 
@@ -583,8 +663,6 @@ function renderHome(main) {
   }
 
   $("#btn-study-all", main).onclick = () => startSession(null, allStudied);
-  $("#btn-new-folder-2", main).onclick = () => newNodeDialog("folder");
-  $("#btn-new-page-2", main).onclick = () => newNodeDialog("page");
 }
 
 function greeting() {
@@ -593,6 +671,40 @@ function greeting() {
   if (h < 12) return "Good morning ☀️";
   if (h < 18) return "Good afternoon 👋";
   return "Good evening 🌆";
+}
+
+/* ---------- Library page ---------- */
+
+function renderLibrary(main) {
+  const pages = state.nodes.filter((n) => n.type === "page").length;
+  main.innerHTML = `
+    ${backBtnHtml()}
+    <div class="view">
+      <div class="view-header">
+        <div>
+          <h1>📚 Library</h1>
+          <p class="subtitle">${pages} page${pages === 1 ? "" : "s"} · ${
+    state.cards.length
+  } card${state.cards.length === 1 ? "" : "s"} · drag rows to organize</p>
+        </div>
+        <div class="actions">
+          <button class="btn btn-ghost" id="btn-add-folder">📁 Folder</button>
+          <button class="btn btn-ghost" id="btn-add-page">📄 Page</button>
+        </div>
+      </div>
+      <p class="subtitle" style="margin-bottom:0.75rem;">
+        Drag pages or folders onto a folder to nest them, or onto the empty space
+        below to move them back to the top level.
+      </p>
+      <div class="lib-tree" id="lib-tree"></div>
+    </div>`;
+
+  bindBack(main);
+  const tree = $("#lib-tree", main);
+  buildTree(tree, { dnd: true });
+  attachRootDrop(tree);
+  $("#btn-add-folder", main).onclick = () => newNodeDialog("folder");
+  $("#btn-add-page", main).onclick = () => newNodeDialog("page");
 }
 
 /* ---------- Node view (folders & pages) ---------- */
@@ -1814,6 +1926,11 @@ function toast(msg) {
 
 $("#btn-new-page").onclick = () => newNodeDialog("page");
 $("#btn-new-folder").onclick = () => newNodeDialog("folder");
+$("#btn-library").onclick = () => {
+  setView({ name: "library", nodeId: null });
+  render();
+};
+attachRootDrop($(".sidebar-section"));
 $$(".nav [data-nav]").forEach((btn) => {
   btn.onclick = () => {
     setView({ name: btn.dataset.nav, nodeId: null });

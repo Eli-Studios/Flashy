@@ -17,7 +17,8 @@ Everything (library, cards, exams, scheduling, theme) is stored in your browser'
 - **Three themes** — Dark modern, Light modern, and Paper (creamy paper look with pencil-like colors), switchable in the sidebar.
 - **Wiki-style library** — no rigid decks: organize cards like a wiki with **folders and pages**.
   - Folders can contain pages *and* subfolders, nested as deep as you like.
-  - The sidebar shows the whole tree with collapsible folders, due-count badges, and 📅 markers on anything with an exam.
+  - The sidebar shows the whole tree with collapsible folders, due-count badges, and 📅 markers on anything with an exam; the “Library” title opens a full **Library page** where new folders and pages are created.
+  - **Drag & drop** — rearrange by dragging pages or folders in the sidebar tree or on the Library page: drop them on a folder to nest them, on empty space to move them back to the top level (folders can’t be moved into themselves).
   - Every folder and page opens with a breadcrumb trail (`Home / Folder / Sub / Page`) for one-click navigation.
   - Studying a folder reviews **all** cards in every page inside it; studying a page reviews just that page. Due counts always reflect the whole subtree.
 - **Two card types**
