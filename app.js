@@ -212,17 +212,25 @@ function renderSidebar() {
 function renderHome(main) {
   const due = state.cards.filter(isDue).length;
   const fresh = state.cards.filter(isNew).length;
+  const total = state.cards.length;
+  const allStudied = total > 0 && due + fresh === 0;
   const title = greeting();
   main.innerHTML = `
     <div class="view">
       <div class="view-header">
         <div>
           <h1>${title}</h1>
-          <p class="subtitle">Let’s get those cards reviewed.</p>
+          <p class="subtitle">${
+            allStudied
+              ? "Everything studied — review it all again anytime."
+              : "Let’s get those cards reviewed."
+          }</p>
         </div>
         <div class="actions">
-          <button class="btn btn-primary" id="btn-study-all" ${due + fresh ? "" : "disabled"}>
-            ▶ Study all (${due + fresh})
+          <button class="btn btn-primary" id="btn-study-all" ${
+            allStudied || due + fresh ? "" : "disabled"
+          }>
+            ${allStudied ? `🔁 Study again (${total})` : `▶ Study all (${due + fresh})`}
           </button>
           <button class="btn btn-ghost" id="btn-new-deck-2">+ New deck</button>
         </div>
@@ -259,7 +267,7 @@ function renderHome(main) {
     grid.appendChild(el);
   }
 
-  $("#btn-study-all", main).onclick = () => startSession(null);
+  $("#btn-study-all", main).onclick = () => startSession(null, allStudied);
   $("#btn-new-deck-2", main).onclick = newDeckDialog;
 }
 
@@ -281,16 +289,21 @@ function renderDeck(main, deckId) {
   }
   const cards = deckCards(deckId);
   const n = cards.filter((c) => isDue(c) || isNew(c)).length;
+  const allStudied = cards.length > 0 && n === 0;
 
   main.innerHTML = `
     <div class="view">
       <div class="view-header">
         <div>
           <h1>${esc(deck.name)}</h1>
-          <p class="subtitle">${cards.length} card${cards.length === 1 ? "" : "s"} · ${n} to study</p>
+          <p class="subtitle">${cards.length} card${cards.length === 1 ? "" : "s"} · ${
+            allStudied ? "all studied" : `${n} to study`
+          }</p>
         </div>
         <div class="actions">
-          <button class="btn btn-primary" id="btn-study" ${n ? "" : "disabled"}>▶ Study</button>
+          <button class="btn btn-primary" id="btn-study" ${
+            cards.length ? "" : "disabled"
+          }>${allStudied ? "🔁 Study again" : "▶ Study"}</button>
           <button class="btn btn-ghost" id="btn-add-card">+ Add card</button>
           <button class="btn btn-ghost ${deck.typeAnswer ? "toggled" : ""}" id="btn-type"
                   title="Ask to type the answer before revealing it">
@@ -329,7 +342,7 @@ function renderDeck(main, deckId) {
     list.appendChild(row);
   }
 
-  $("#btn-study", main).onclick = () => startSession(deckId);
+  $("#btn-study", main).onclick = () => startSession(deckId, allStudied);
   $("#btn-add-card", main).onclick = () => addCardDialog(deckId);
   $("#btn-type", main).onclick = () => {
     deck.typeAnswer = !deck.typeAnswer;
@@ -343,21 +356,23 @@ function renderDeck(main, deckId) {
 
 /* ---------- Review ---------- */
 
-function startSession(deckId) {
-  const pool = (deckId ? deckCards(deckId) : state.cards).filter(
-    (c) => isDue(c) || isNew(c)
-  );
+function startSession(deckId, cram = false) {
+  const base = deckId ? deckCards(deckId) : state.cards;
+  const pool = cram ? base.slice() : base.filter((c) => isDue(c) || isNew(c));
   if (!pool.length) {
     toast("Nothing to study right now 🎉");
     return;
   }
-  // Due cards first (oldest due first), then new cards.
-  const dueSorted = pool.filter(isDue).sort((a, b) => a.due - b.due);
-  const newCards = pool.filter(isNew);
+  // Due cards first (oldest due first), then new cards. Cram sessions take all cards in order.
+  const queue = cram
+    ? pool.map((c) => c.id)
+    : [...pool.filter(isDue).sort((a, b) => a.due - b.due), ...pool.filter(isNew)].map(
+        (c) => c.id
+      );
   session = {
     deckId,
-    queue: [...dueSorted, ...newCards].map((c) => c.id),
-    total: dueSorted.length + newCards.length,
+    queue,
+    total: queue.length,
     done: 0,
     again: 0,
     flipped: false,
