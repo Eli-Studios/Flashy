@@ -250,6 +250,10 @@ textarea { resize: vertical; min-height: 5.5rem; }
   background: var(--accent-soft);
 }
 
+.drop-above { box-shadow: inset 0 2.5px 0 var(--accent); }
+
+.drop-below { box-shadow: inset 0 -2.5px 0 var(--accent); }
+
 .drop-root {
   outline: 2px dashed var(--accent);
   outline-offset: -4px;

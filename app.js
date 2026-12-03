@@ -185,6 +185,26 @@ function migrate(s) {
     e.pageIds = e.pageIds || [];
     e.cardIds = e.cardIds || [];
   }
+  /* give every sibling group a stable manual order (folders first, then pages) */
+  const byParent = new Map();
+  for (const n of s.nodes) {
+    const key = n.parentId ?? null;
+    if (!byParent.has(key)) byParent.set(key, []);
+    byParent.get(key).push(n);
+  }
+  for (const group of byParent.values()) {
+    if (group.every((n) => n.order !== undefined)) continue;
+    group.sort((a, b) =>
+      a.type === b.type
+        ? a.name.localeCompare(b.name)
+        : a.type === "folder"
+          ? -1
+          : 1
+    );
+    group.forEach((n, i) => {
+      n.order = i;
+    });
+  }
 }
 
 function save() {
@@ -193,7 +213,7 @@ function save() {
 
 function seed() {
   const s = defaults();
-  const page = { id: uid(), parentId: null, type: "page", name: "Welcome", createdAt: Date.now() };
+  const page = { id: uid(), parentId: null, type: "page", name: "Welcome", createdAt: Date.now(), order: 1 };
   s.nodes.push(page);
   const folder = {
     id: uid(),
@@ -201,6 +221,7 @@ function seed() {
     type: "folder",
     name: "Example folder",
     createdAt: Date.now(),
+    order: 0,
   };
   const demo = {
     id: uid(),
@@ -274,17 +295,16 @@ function setTheme(theme) {
 
 const getNode = (id) => state.nodes.find((n) => n.id === id);
 
-/* Children of a node (or the library root): folders first, then alphabetical */
+/* Children of a node (or the library root), in their manual order */
 function childNodes(parentId) {
   return state.nodes
     .filter((n) => (n.parentId ?? null) === (parentId ?? null))
-    .sort((a, b) =>
-      a.type === b.type
-        ? a.name.localeCompare(b.name)
-        : a.type === "folder"
-          ? -1
-          : 1
-    );
+    .sort((a, b) => {
+      if (a.order !== undefined && b.order !== undefined && a.order !== b.order)
+        return a.order - b.order;
+      if (a.type !== b.type) return a.type === "folder" ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
 }
 
 const nodeCards = (pageId) => state.cards.filter((c) => c.nodeId === pageId);
@@ -358,6 +378,8 @@ function moveNode(id, parentId) {
   if ((node.parentId ?? null) === (parentId ?? null)) return;
   node.parentId = parentId || null;
   if (target) target.collapsed = false;
+  const siblings = childNodes(parentId).filter((n) => n.id !== id);
+  node.order = siblings.length ? Math.max(...siblings.map((n) => n.order ?? 0)) + 1 : 0;
   save();
   render();
   toast(
@@ -367,19 +389,41 @@ function moveNode(id, parentId) {
   );
 }
 
-function makeDrop(el, onDrop) {
-  el.addEventListener("dragover", (e) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    el.classList.add("drop-target");
-  });
-  el.addEventListener("dragleave", () => el.classList.remove("drop-target"));
-  el.addEventListener("drop", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    el.classList.remove("drop-target");
-    onDrop(e.dataTransfer.getData("text/plain"));
-  });
+/* Drag & drop: place a node directly above or below another node (same level) */
+function moveNodeRelative(id, targetId, position) {
+  const node = getNode(id);
+  const target = getNode(targetId);
+  if (!node || !target || id === targetId) return;
+  if (isDescendantId(id, targetId)) {
+    toast("A folder can't be moved into itself");
+    return;
+  }
+  const parentId = target.parentId ?? null;
+  node.parentId = parentId;
+  const siblings = childNodes(parentId).filter((n) => n.id !== id);
+  const idx = siblings.findIndex((n) => n.id === targetId);
+  if (idx === -1) {
+    save();
+    render();
+    return;
+  }
+  const prev = siblings[idx - 1];
+  const next = siblings[idx + 1];
+  node.order =
+    position === "before"
+      ? prev
+        ? (prev.order + target.order) / 2
+        : target.order - 1
+      : next
+        ? (target.order + next.order) / 2
+        : target.order + 1;
+  save();
+  render();
+  toast(
+    position === "before"
+      ? `Moved "${node.name}" above "${target.name}"`
+      : `Moved "${node.name}" below "${target.name}"`
+  );
 }
 
 /* Dropping on this element's own empty space moves the node to the top level */
@@ -538,8 +582,43 @@ function buildTree(container, opts = {}) {
           e.dataTransfer.effectAllowed = "move";
           row.classList.add("dragging");
         });
-        row.addEventListener("dragend", () => row.classList.remove("dragging"));
-        if (isFolder) makeDrop(row, (id) => moveNode(id, node.id));
+        row.addEventListener("dragend", () => {
+          row.classList.remove("dragging");
+          $$(".drop-target, .drop-above, .drop-below").forEach((el) =>
+            el.classList.remove("drop-target", "drop-above", "drop-below")
+          );
+        });
+        /* top/bottom edge (or a page row) reorders; a folder's middle nests inside */
+        const dropZone = (e) => {
+          const r = row.getBoundingClientRect();
+          if (isFolder) {
+            const third = r.height / 3;
+            if (e.clientY < r.top + third) return "before";
+            if (e.clientY > r.bottom - third) return "after";
+            return "inside";
+          }
+          return e.clientY < r.top + r.height / 2 ? "before" : "after";
+        };
+        const clearDropHints = () =>
+          row.classList.remove("drop-target", "drop-above", "drop-below");
+        row.addEventListener("dragover", (e) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          const z = dropZone(e);
+          row.classList.toggle("drop-target", z === "inside");
+          row.classList.toggle("drop-above", z === "before");
+          row.classList.toggle("drop-below", z === "after");
+        });
+        row.addEventListener("dragleave", clearDropHints);
+        row.addEventListener("drop", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const z = dropZone(e);
+          clearDropHints();
+          const id = e.dataTransfer.getData("text/plain");
+          if (z === "inside") moveNode(id, node.id);
+          else moveNodeRelative(id, node.id, z);
+        });
       }
       container.appendChild(row);
       if (isFolder && !node.collapsed) addRows(node.id, depth + 1);
@@ -693,8 +772,9 @@ function renderLibrary(main) {
         </div>
       </div>
       <p class="subtitle" style="margin-bottom:0.75rem;">
-        Drag pages or folders onto a folder to nest them, or onto the empty space
-        below to move them back to the top level.
+        Drag onto the middle of a folder to nest inside it, onto its top or bottom
+        edge (or another page) to reorder, or onto the empty space below to move
+        back to the top level.
       </p>
       <div class="lib-tree" id="lib-tree"></div>
     </div>`;
@@ -1573,7 +1653,9 @@ function submitNewNode() {
   const name = modalForm.elements.name.value.trim();
   if (!fieldErr("name", !name)) return;
   const parentId = modalForm.dataset.parentId || null;
-  state.nodes.push({ id: uid(), parentId, type, name, createdAt: Date.now() });
+  const siblings = childNodes(parentId);
+  const order = siblings.length ? Math.max(...siblings.map((n) => n.order ?? 0)) + 1 : 0;
+  state.nodes.push({ id: uid(), parentId, type, name, createdAt: Date.now(), order });
   save();
   modal.close();
   setView({ name: "node", nodeId: state.nodes.at(-1).id });
