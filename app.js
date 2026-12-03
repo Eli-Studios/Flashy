@@ -42,7 +42,14 @@ let view = { name: "home", deckId: null };
 let session = null; // active review session
 
 function defaults() {
-  return { theme: "dark", decks: [], cards: [], streak: 0, lastStudyDay: null };
+  return {
+    theme: "dark",
+    typeAnswer: false,
+    decks: [],
+    cards: [],
+    streak: 0,
+    lastStudyDay: null,
+  };
 }
 
 function load() {
@@ -83,6 +90,11 @@ function seed() {
       0
     ),
     mk(
+      "Want to type your answers?",
+      "Enable ⌨ Type answers — globally in the sidebar, per deck, or per card.",
+      0
+    ),
+    mk(
       "RemFlash schedules reviews using {{spaced repetition}}.",
       "spaced repetition",
       0
@@ -108,6 +120,14 @@ function setTheme(theme) {
 
 const getDeck = (id) => state.decks.find((d) => d.id === id);
 const deckCards = (deckId) => state.cards.filter((c) => c.deckId === deckId);
+
+/* Type-answer resolution: card override > deck override > global default */
+function typeAnswerFor(card) {
+  if (card.typeAnswer !== undefined) return card.typeAnswer;
+  const deck = getCardDeck(card);
+  if (deck && deck.typeAnswer !== undefined) return deck.typeAnswer;
+  return !!state.typeAnswer;
+}
 
 const isDue = (c) => c.reps > 0 && c.due <= Date.now();
 const isNew = (c) => c.reps === 0;
@@ -190,6 +210,9 @@ function render() {
 function renderSidebar() {
   const list = $("#deck-list");
   list.innerHTML = "";
+  const gt = $("#btn-global-type");
+  gt.textContent = `⌨ Type answers: ${state.typeAnswer ? "On" : "Off"}`;
+  gt.classList.toggle("toggled", !!state.typeAnswer);
   for (const deck of state.decks) {
     const n = dueCount(deck.id);
     const btn = document.createElement("button");
@@ -306,8 +329,10 @@ function renderDeck(main, deckId) {
           }>${allStudied ? "🔁 Study again" : "▶ Study"}</button>
           <button class="btn btn-ghost" id="btn-add-card">+ Add card</button>
           <button class="btn btn-ghost ${deck.typeAnswer ? "toggled" : ""}" id="btn-type"
-                  title="Ask to type the answer before revealing it">
-            ⌨ Type answers: ${deck.typeAnswer ? "On" : "Off"}
+                  title="Type-answer mode for this deck: Default (follow global) → On → Off">
+            ⌨ Type answers: ${
+              deck.typeAnswer === undefined ? "Default" : deck.typeAnswer ? "On" : "Off"
+            }
           </button>
           <button class="btn btn-ghost" id="btn-rename">Rename</button>
           <button class="btn btn-danger" id="btn-delete-deck">Delete</button>
@@ -328,6 +353,13 @@ function renderDeck(main, deckId) {
     row.innerHTML = `
       <span class="front">${renderSide(card.front)}</span>
       <span class="due-tag ${st.cls}">${st.label}</span>`;
+    if (card.typeAnswer !== undefined) {
+      const flag = document.createElement("span");
+      flag.className = "card-flag " + (card.typeAnswer ? "on" : "off");
+      flag.textContent = "⌨";
+      flag.title = `Type answer: ${card.typeAnswer ? "On" : "Off"} (card override)`;
+      row.appendChild(flag);
+    }
     const edit = document.createElement("button");
     edit.className = "icon-btn";
     edit.title = "Edit card";
@@ -345,10 +377,17 @@ function renderDeck(main, deckId) {
   $("#btn-study", main).onclick = () => startSession(deckId, allStudied);
   $("#btn-add-card", main).onclick = () => addCardDialog(deckId);
   $("#btn-type", main).onclick = () => {
-    deck.typeAnswer = !deck.typeAnswer;
+    deck.typeAnswer =
+      deck.typeAnswer === undefined ? true : deck.typeAnswer === true ? false : undefined;
     save();
     render();
-    toast(deck.typeAnswer ? "Type answers enabled for this deck" : "Type answers disabled for this deck");
+    toast(
+      deck.typeAnswer === undefined
+        ? "Deck follows the global setting"
+        : deck.typeAnswer
+          ? "Type answers enabled for this deck"
+          : "Type answers disabled for this deck"
+    );
   };
   $("#btn-rename", main).onclick = () => renameDeckDialog(deck);
   $("#btn-delete-deck", main).onclick = () => deleteDeckDialog(deck);
@@ -391,7 +430,7 @@ function renderReview(main) {
   if (!card) return renderSessionEnd(main);
 
   const deck = getCardDeck(card);
-  const typeOn = !!(deck && deck.typeAnswer);
+  const typeOn = typeAnswerFor(card);
   main.innerHTML = `
     <div class="review-wrap">
       <div class="progress"><div class="progress-bar" style="width:${(session.done / session.total) * 100}%"></div></div>
@@ -725,6 +764,15 @@ function addCardDialog(deckId) {
       </div>
       <p class="cloze-tip" hidden>Wrap the hidden part in <code>{{double braces}}</code>.<br>
         Example: <code>The capital of France is {{Paris}}</code> — one card is created per cloze.</p>
+      <div class="field">
+        <label>Type answer</label>
+        <div class="seg seg-3" id="ta-seg">
+          <button type="button" data-ta="default" class="active">Default</button>
+          <button type="button" data-ta="on">On</button>
+          <button type="button" data-ta="off">Off</button>
+        </div>
+        <div class="field-note">“Default” follows the deck setting, which follows the global one.</div>
+      </div>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
         <button type="submit" class="btn btn-primary">Add card</button>
@@ -734,6 +782,7 @@ function addCardDialog(deckId) {
   modalForm.dataset.deckId = deckId;
   modalForm.dataset.editing = "";
   modalForm.dataset.type = "basic";
+  modalForm.dataset.ta = "default";
 
   const seg = $("#type-seg", modalForm);
   seg.onclick = (e) => {
@@ -744,6 +793,14 @@ function addCardDialog(deckId) {
     syncCardFields();
   };
   syncCardFields();
+  $("#ta-seg", modalForm).onclick = (e) => {
+    const btn = e.target.closest("[data-ta]");
+    if (!btn) return;
+    modalForm.dataset.ta = btn.dataset.ta;
+    $$("#ta-seg button", modalForm).forEach((b) =>
+      b.classList.toggle("active", b === btn)
+    );
+  };
   $("#btn-cancel", modalForm).onclick = () => modal.close();
 }
 
@@ -759,6 +816,11 @@ function editCardDialog(card) {
     modalForm.elements.front.value = card.front;
     modalForm.elements.back.value = card.back;
   }
+  modalForm.dataset.ta =
+    card.typeAnswer === undefined ? "default" : card.typeAnswer ? "on" : "off";
+  $$("#ta-seg button", modalForm).forEach((b) =>
+    b.classList.toggle("active", b.dataset.ta === modalForm.dataset.ta)
+  );
   syncCardFields();
   $(".modal-inner h2", modalForm).textContent = "Edit card";
   $('button[type="submit"]', modalForm).textContent = "Save card";
@@ -782,6 +844,8 @@ function submitCard() {
   const type = modalForm.dataset.type;
   const front = modalForm.elements.front.value.trim();
   const back = modalForm.elements.back.value.trim();
+  const taValue =
+    modalForm.dataset.ta === "on" ? true : modalForm.dataset.ta === "off" ? false : undefined;
 
   if (type === "cloze") {
     const parts = clozeParts(front);
@@ -801,9 +865,10 @@ function submitCard() {
           front,
           back: clozeParts(front)[0],
           clozeIndex: 0,
+          typeAnswer: taValue,
         });
       } else {
-        Object.assign(card, { type, front, back });
+        Object.assign(card, { type, front, back, typeAnswer: taValue });
       }
     }
     toast("Card updated");
@@ -817,6 +882,7 @@ function submitCard() {
         front,
         back: part,
         clozeIndex: idx,
+        typeAnswer: taValue,
         ease: 2.5,
         interval: 0,
         due: 0,
@@ -833,6 +899,7 @@ function submitCard() {
       front,
       back,
       clozeIndex: 0,
+      typeAnswer: taValue,
       ease: 2.5,
       interval: 0,
       due: 0,
@@ -870,6 +937,12 @@ $$(".nav [data-nav]").forEach((btn) => {
 $$(".theme-switch button").forEach((btn) => {
   btn.onclick = () => setTheme(btn.dataset.themeOpt);
 });
+$("#btn-global-type").onclick = () => {
+  state.typeAnswer = !state.typeAnswer;
+  save();
+  render();
+  toast(state.typeAnswer ? "Type answers on by default" : "Type answers off by default");
+};
 
 /* ---------- Init ---------- */
 

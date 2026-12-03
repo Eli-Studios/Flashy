@@ -223,6 +223,27 @@ textarea { resize: vertical; min-height: 5.5rem; }
 
 .sidebar-footer { padding-top: 0.75rem; border-top: 1px solid var(--border); }
 
+.global-type {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0.45rem 0.65rem;
+  margin-bottom: 0.75rem;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.global-type:hover { background: var(--surface-hover); color: var(--text); }
+.global-type.toggled {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .theme-switch {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -583,6 +604,14 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 
 .seg button { padding: 0.45rem; border-radius: calc(var(--radius) - 4px); color: var(--text-muted); font-weight: 600; }
 .seg button.active { background: var(--accent-soft); color: var(--accent); }
+
+.seg-3 { grid-template-columns: repeat(3, 1fr); }
+
+.field-note { font-size: 0.78rem; color: var(--text-muted); margin-top: 0.35rem; }
+
+.card-flag { flex-shrink: 0; font-size: 0.85rem; }
+.card-flag.on { color: var(--accent); }
+.card-flag.off { color: var(--text-muted); opacity: 0.6; }
 
 .modal-actions {
   display: flex;

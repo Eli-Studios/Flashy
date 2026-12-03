@@ -21,7 +21,11 @@ Everything (decks, cards, scheduling, theme) is stored in your browser's `localS
   - *Cloze* — wrap text in `{{double braces}}`; one card is generated per cloze, e.g. `The capital of France is {{Paris}}`.
 - **Spaced repetition** — an SM-2 inspired scheduler with Again / Hard / Good / Easy grades. The next interval is previewed on each button. Already-learned cards only come back when they are actually due.
 - **Study again** — once every card in a deck is studied (nothing due, nothing new), the Study button turns into “🔁 Study again”, letting you deliberately re-review the whole deck or all decks on demand.
-- **Type answer mode (opt-in)** — toggle “⌨ Type answers” in a deck to type each answer before revealing it. Answers are compared case-insensitively, ignoring punctuation and extra spaces, with instant correct/incorrect feedback.
+- **Type answer mode (opt-in, three levels)** — decide where you type the answer before it is revealed:
+  - *Global* — the “⌨ Type answers” toggle in the sidebar sets the app-wide default.
+  - *Deck* — the “⌨ Type answers” button in a deck cycles Default (follow global) → On → Off.
+  - *Card* — the “Type answer” segment in the add/edit card dialog overrides per card (marked with a ⌨ flag in the card list).
+  - Precedence: **card > deck > global**. Answers are compared case-insensitively, ignoring punctuation and extra spaces, with instant correct/incorrect feedback.
 - **Keyboard-first review** — `Space`/`Enter` flips, `1–4` grade, `Esc` exits. Press `A` on a deck view to add a card.
 - **Stats** — due now, new cards, total cards, and a study streak.
 
