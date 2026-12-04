@@ -567,32 +567,53 @@ function shade(hex, amt) {
 
 let folderGradSeq = 0;
 
-/* 3D folder icon: dark back panel with tab, gradient front flap and a soft
-   glossy top edge. Sized in em so it scales with tree rows and headings. */
+const FOLDER_TAB = "M2.8 6.1a2.3 2.3 0 0 1 2.3-2.3h3.9c.62 0 1.21.25 1.65.68l1.32 1.32h6.83a2.3 2.3 0 0 1 2.3 2.3V21H2.8Z";
+const FOLDER_FLAP = "M2.8 9.6a2.3 2.3 0 0 1 2.3-2.3h13.8a2.3 2.3 0 0 1 2.3 2.3v9a2.3 2.3 0 0 1-2.3 2.3H5.1a2.3 2.3 0 0 1-2.3-2.3Z";
+
+/* 3D folder icon: rounded back panel with the tab peeking out behind a soft
+   gradient front flap. Sized in em so it scales with its surroundings. */
 function folderIconHtml(node, color) {
   const c = color || folderColorFor(node);
   const gid = `folder-grad-${++folderGradSeq}`;
   return `<svg class="folder-icon" viewBox="0 0 24 24" aria-hidden="true" style="color:${c}">
     <defs>
       <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="${shade(c, 0.38)}"/>
-        <stop offset="0.55" stop-color="${c}"/>
-        <stop offset="1" stop-color="${shade(c, -0.14)}"/>
+        <stop offset="0" stop-color="${shade(c, 0.22)}"/>
+        <stop offset="0.5" stop-color="${c}"/>
+        <stop offset="1" stop-color="${shade(c, -0.1)}"/>
       </linearGradient>
     </defs>
-    <path fill="${shade(c, -0.34)}" d="M2.5 5.2a2 2 0 0 1 2-2h4.6l2 2H19.5a2 2 0 0 1 2 2v14H2.5Z"/>
-    <rect fill="url(#${gid})" x="2.5" y="8.3" width="19" height="12.9" rx="2"/>
-    <path fill="${shade(c, 0.5)}" opacity="0.55" d="M2.5 10.3a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v0.3H2.5Z"/>
+    <path fill="${shade(c, -0.28)}" d="${FOLDER_TAB}"/>
+    <path fill="url(#${gid})" d="${FOLDER_FLAP}"/>
   </svg>`;
 }
 
-/* Theme-aware page icon: sheet with a folded corner */
+/* Flat folder glyph for buttons (no palette node context needed) */
+function folderGlyphHtml(color = "#ffb224") {
+  return `<svg class="folder-icon" viewBox="0 0 24 24" aria-hidden="true" style="color:${color}">
+    <path fill="${shade(color, -0.28)}" d="${FOLDER_TAB}"/>
+    <path fill="${shade(color, 0.1)}" d="${FOLDER_FLAP}"/>
+  </svg>`;
+}
+
+let pageGradSeq = 0;
+
+/* Theme-aware page icon: gradient sheet with folded corner and text lines */
 function pageIconHtml() {
+  const gid = `page-grad-${++pageGradSeq}`;
   return `<svg class="page-icon" viewBox="0 0 24 24" aria-hidden="true">
-    <path fill="var(--surface-hover)" stroke="var(--text-muted)" stroke-width="1.3"
+    <defs>
+      <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="var(--surface-hover)"/>
+        <stop offset="1" stop-color="var(--surface)"/>
+      </linearGradient>
+    </defs>
+    <path fill="url(#${gid})" stroke="var(--border)" stroke-width="1.1"
         stroke-linejoin="round"
-        d="M6 3h8l4 4v13a1.6 1.6 0 0 1-1.6 1.6H6A1.6 1.6 0 0 1 4.4 20V4.6A1.6 1.6 0 0 1 6 3Z"/>
-    <path fill="var(--text-muted)" opacity="0.55" d="M14 3v4h4Z"/>
+        d="M6.2 2.8h7.3l4.9 4.9v12.3a1.9 1.9 0 0 1-1.9 1.9H6.2a1.9 1.9 0 0 1-1.9-1.9V4.7a1.9 1.9 0 0 1 1.9-1.9Z"/>
+    <path fill="var(--text-muted)" opacity="0.4" d="M13.5 2.8v3.9a1 1 0 0 0 1 1h3.9Z"/>
+    <rect fill="var(--text-muted)" opacity="0.45" x="7" y="11" width="8" height="1.4" rx="0.7"/>
+    <rect fill="var(--text-muted)" opacity="0.3" x="7" y="14.2" width="5.6" height="1.4" rx="0.7"/>
   </svg>`;
 }
 
@@ -798,7 +819,7 @@ function renderHome(main) {
     const el = document.createElement("button");
     el.className = "deck-card";
     el.innerHTML = `
-      <span class="name">${isFolder ? "📁" : "📄"} ${esc(node.name)}</span>
+      <span class="name">${isFolder ? folderIconHtml(node) : pageIconHtml()} ${esc(node.name)}</span>
       <span class="meta">${isFolder
         ? `${descendantPages(node.id).length} page${descendantPages(node.id).length === 1 ? "" : "s"} \u00b7 `
         : ""}${count} card${count === 1 ? "" : "s"} \u00b7
@@ -839,8 +860,8 @@ function renderLibrary(main) {
           <button class="btn btn-ghost" id="btn-lib-expand" title="Expand all folders">Expand all</button>
           <button class="btn btn-ghost" id="btn-lib-collapse" title="Collapse all folders">Collapse all</button>
           <button class="btn btn-ghost" id="btn-import">⬆️ Import</button>
-          <button class="btn btn-ghost" id="btn-add-folder">📁 Folder</button>
-          <button class="btn btn-ghost" id="btn-add-page">📄 Page</button>
+          <button class="btn btn-ghost" id="btn-add-folder">${folderGlyphHtml()} Folder</button>
+          <button class="btn btn-ghost" id="btn-add-page">${pageIconHtml()} Page</button>
         </div>
       </div>
       <p class="subtitle" style="margin-bottom:0.75rem;">
@@ -901,7 +922,7 @@ function appendNodeCard(grid, node) {
   const el = document.createElement("button");
   el.className = "deck-card";
   el.innerHTML = `
-    <span class="name">${isFolder ? "📁" : "📄"} ${esc(node.name)}</span>
+    <span class="name">${isFolder ? folderIconHtml(node) : pageIconHtml()} ${esc(node.name)}</span>
     <span class="meta">${isFolder
       ? `${pages} page${pages === 1 ? "" : "s"} \u00b7 `
       : ""}${count} card${count === 1 ? "" : "s"} \u00b7
@@ -947,8 +968,8 @@ function renderFolder(main, folder) {
           }>${allStudied ? "🔁 Study again" : "\u25b6 Study"}</button>
           <button class="btn btn-ghost" id="btn-folder-expand" title="Expand all folders">Expand all</button>
           <button class="btn btn-ghost" id="btn-folder-collapse" title="Collapse all folders">Collapse all</button>
-          <button class="btn btn-ghost" id="btn-add-page">📄 Page</button>
-          <button class="btn btn-ghost" id="btn-add-folder">📁 Folder</button>
+          <button class="btn btn-ghost" id="btn-add-page">${pageIconHtml()} Page</button>
+          <button class="btn btn-ghost" id="btn-add-folder">${folderGlyphHtml()} Folder</button>
           <button class="btn btn-ghost" id="btn-rename">Rename</button>
           <button class="btn btn-danger" id="btn-delete-node">Delete</button>
         </div>

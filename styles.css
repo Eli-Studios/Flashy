@@ -234,6 +234,12 @@ textarea { resize: vertical; min-height: 5.5rem; }
   flex: none;
 }
 
+.btn .folder-icon,
+.btn .page-icon { width: 1.05em; height: 1.05em; }
+
+.icon-btn .page-icon { width: 15px; height: 15px; }
+.icon-btn .folder-icon { width: 15px; height: 15px; }
+
 .icon-btn svg {
   width: 13px;
   height: 13px;
