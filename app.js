@@ -2266,6 +2266,235 @@ function parseImportText(text, format = "auto") {
   return { mode: fmt, cards: out.filter((c) => c.front && (c.type === "cloze" || c.back)) };
 }
 
+/* ---------- .rem import (RemNote Complete export) ---------- */
+
+function remClozeKey(el) {
+  const k = Object.keys(el).find(
+    (k) => k.toLowerCase() === "cloze" && typeof el[k] === "string"
+  );
+  return k ? el[k] : null;
+}
+
+function remElText(el, byId) {
+  if (el == null) return "";
+  if (typeof el === "string") return el;
+  if (Array.isArray(el)) return el.map((e) => remElText(e, byId)).join("");
+  if (typeof el !== "object") return "";
+  const code = String(el.i ?? "");
+  if (code === "q" || code === "REM" || code === "rem") {
+    const ref = byId && byId.get(el._id);
+    if (ref) return remRemText(ref, byId);
+  }
+  if (typeof el.text === "string") {
+    if (code === "i" || code === "IMAGE" || code === "a" || code === "AUDIO") return "";
+    return el.text;
+  }
+  if (typeof el.latex === "string") return `$${el.latex}$`;
+  return "";
+}
+
+function remRichToText(rt, byId) {
+  if (rt == null) return "";
+  if (typeof rt === "string") return rt;
+  if (!Array.isArray(rt)) return remElText(rt, byId);
+  let out = "";
+  let openCloze = false;
+  let prevKey = null;
+  for (const el of rt) {
+    const key = el && typeof el === "object" && !Array.isArray(el) ? remClozeKey(el) : null;
+    if (key && !openCloze) {
+      out += "{{";
+      openCloze = true;
+    } else if (!key && openCloze) {
+      out += "}}";
+      openCloze = false;
+    } else if (key && openCloze && prevKey && key !== prevKey) {
+      out += "}} {{";
+    }
+    out += remElText(el, byId);
+    prevKey = key;
+  }
+  if (openCloze) out += "}}";
+  return out;
+}
+
+function remRemText(rem, byId) {
+  return remRichToText(rem.text ?? rem.name ?? "", byId);
+}
+
+function collectRemNodes(obj, byId, parentId, out) {
+  if (!obj || typeof obj !== "object") return out;
+  if (Array.isArray(obj)) {
+    for (const o of obj) collectRemNodes(o, byId, parentId, out);
+    return out;
+  }
+  const isRem =
+    typeof obj._id === "string" &&
+    (obj.text !== undefined ||
+      obj.name !== undefined ||
+      obj.backText !== undefined ||
+      obj.children !== undefined ||
+      obj.childrenIds !== undefined ||
+      obj.subBlocks !== undefined);
+  if (isRem && !byId.has(obj._id)) {
+    if (obj.parent === undefined && obj.parentId === undefined)
+      obj._inParent = parentId || null;
+    byId.set(obj._id, obj);
+    out.push(obj);
+  }
+  const nestedParent = isRem ? obj._id : parentId;
+  for (const v of Object.values(obj)) {
+    if (v && typeof v === "object" && !Array.isArray(v)) collectRemNodes(v, byId, nestedParent, out);
+    else if (Array.isArray(v) && v.some((x) => x && typeof x === "object" && !Array.isArray(x)))
+      collectRemNodes(v, byId, nestedParent, out);
+  }
+  return out;
+}
+
+function remChildren(rem, byId) {
+  const ids = rem.children ?? rem.childrenIds ?? rem.subBlocks;
+  let kids = [];
+  if (Array.isArray(ids) && ids.length && typeof ids[0] === "string") {
+    kids = ids.map((id) => byId.get(id)).filter(Boolean);
+  } else if (Array.isArray(ids)) {
+    kids = ids.filter((k) => k && typeof k === "object");
+  } else {
+    kids = [...byId.values()].filter((r) => (r.parent ?? r.parentId ?? r._inParent) === rem._id);
+  }
+  return kids.sort((a, b) => (a.o ?? 0) - (b.o ?? 0));
+}
+
+function remParentId(rem) {
+  return rem.parent ?? rem.parentId ?? rem._inParent ?? null;
+}
+
+function remCardKind(rem, byId) {
+  const tags = rem.typeTags ?? rem.tags ?? [];
+  const names = tags
+    .map((t) => byId.get(typeof t === "string" ? t : t?._id))
+    .filter(Boolean)
+    .map((r) => remRemText(r, byId).trim().toLowerCase());
+  if (names.some((n) => /^(list answer|list-answer)$/.test(n))) return "list";
+  if (names.some((n) => /^(multiple choice|multiple-choice)$/.test(n))) return "mc";
+  if (names.some((n) => /^(prompt|card|flashcard|basic card)$/.test(n))) return "basic";
+  return null;
+}
+
+function remJsonToText(json) {
+  const byId = new Map();
+  const rems = collectRemNodes(json, byId, null, []);
+  const roots = rems.filter((r) => {
+    const p = remParentId(r);
+    return !p || !byId.has(p);
+  });
+  const lines = [];
+  let docName = null;
+  const emit = (rem, depth) => {
+    if (rem.isDeleted) return;
+    const pad = "\t".repeat(depth);
+    const text = remRemText(rem, byId).trim();
+    const kids = remChildren(rem, byId);
+    if (!text) {
+      for (const k of kids) emit(k, depth);
+      return;
+    }
+    if (depth === 0 && docName === null) {
+      docName = text;
+    }
+    const back = rem.backText ? remRichToText(rem.backText, byId).trim() : "";
+    if (clozeParts(text).length) {
+      lines.push(`${pad}- ${text}`);
+    } else if (back) {
+      if (back.includes("\n")) {
+        lines.push(`${pad}- ${text} >>`);
+        for (const l of back.split("\n")) lines.push(`${pad}\t- ${l}`);
+      } else {
+        lines.push(`${pad}- ${text} >> ${back}`);
+      }
+    } else {
+      const kind = remCardKind(rem, byId);
+      if (kind === "basic") lines.push(`${pad}- ${text} >>`);
+      else if (kind === "list") lines.push(`${pad}- ${text} >>1.`);
+      else if (kind === "mc") lines.push(`${pad}- ${text} >>A)`);
+      else lines.push(`${pad}- ${text}`);
+    }
+    for (const k of kids) emit(k, depth + 1);
+  };
+  for (const r of roots) emit(r, 0);
+  return { text: lines.join("\n"), docName };
+}
+
+function unzipBuffer(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let eocd = -1;
+  for (let i = u8.byteLength - 22; i >= Math.max(0, u8.byteLength - 22 - 65535); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error("Not a .rem archive (missing zip directory).");
+  const count = dv.getUint16(eocd + 10, true);
+  let ptr = dv.getUint32(eocd + 16, true);
+  const files = new Map();
+  const dec = new TextDecoder();
+  for (let n = 0; n < count; n++) {
+    if (dv.getUint32(ptr, true) !== 0x02014b50) break;
+    const method = dv.getUint16(ptr + 10, true);
+    const csize = dv.getUint32(ptr + 20, true);
+    const nameLen = dv.getUint16(ptr + 28, true);
+    const extraLen = dv.getUint16(ptr + 30, true);
+    const commLen = dv.getUint16(ptr + 32, true);
+    const lho = dv.getUint32(ptr + 42, true);
+    const name = dec.decode(u8.subarray(ptr + 46, ptr + 46 + nameLen));
+    if (!name.endsWith("/")) {
+      const lNameLen = dv.getUint16(lho + 26, true);
+      const lExtraLen = dv.getUint16(lho + 28, true);
+      const start = lho + 30 + lNameLen + lExtraLen;
+      files.set(name, { method, data: u8.subarray(start, start + csize) });
+    }
+    ptr += 46 + nameLen + extraLen + commLen;
+  }
+  return files;
+}
+
+async function inflateRemEntry(data) {
+  if (typeof DecompressionStream === "undefined")
+    throw new Error(
+      "This browser can't unzip .rem files — please export as Markdown instead."
+    );
+  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function readRemFile(buffer) {
+  const u8 = new Uint8Array(buffer);
+  const dec = new TextDecoder();
+  let entries = [];
+  if (u8[0] === 0x50 && u8[1] === 0x4b) {
+    const files = unzipBuffer(u8);
+    const names = [...files.keys()].sort((a, b) => {
+      const ar = /rem\.json$/i.test(a) ? 0 : 1;
+      const br = /rem\.json$/i.test(b) ? 0 : 1;
+      return ar - br || a.length - b.length;
+    });
+    for (const name of names) {
+      if (!/\.json$/i.test(name)) continue;
+      const f = files.get(name);
+      const data = f.method === 8 ? await inflateRemEntry(f.data) : f.data;
+      entries.push({ name, json: JSON.parse(dec.decode(data)) });
+      if (/rem\.json$/i.test(name)) break;
+    }
+  } else {
+    entries.push({ name: "rem.json", json: JSON.parse(dec.decode(u8)) });
+  }
+  for (const { json } of entries) {
+    const { text, docName } = remJsonToText(json);
+    if (text.trim()) return { text, docName };
+  }
+  throw new Error("No rems found in this .rem file.");
+}
+
 const IMPORT_MODE_LABELS = {
   remnote: "RemNote text",
   simple: "Indented Q&A",
@@ -2319,8 +2548,8 @@ function importDialog() {
     <div class="modal-inner">
       <h2>Import cards</h2>
       <div class="field">
-        <label for="f-file">Import from file (.md, .txt, .csv, .tsv)</label>
-        <input type="file" id="f-file" accept=".md,.markdown,.txt,.csv,.tsv,text/plain" />
+        <label for="f-file">Import from file (.rem, .md, .txt, .csv, .tsv)</label>
+        <input type="file" id="f-file" accept=".rem,.md,.markdown,.txt,.csv,.tsv,text/plain" />
       </div>
       <div class="field">
         <label for="f-text">…or paste exported text</label>
@@ -2353,15 +2582,27 @@ function importDialog() {
   $("#f-target", modalForm).addEventListener("change", (e) => {
     $("#f-newpage-field", modalForm).hidden = e.target.value !== "new";
   });
-  $("#f-file", modalForm).addEventListener("change", (e) => {
+  $("#f-file", modalForm).addEventListener("change", async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    file.text().then((txt) => {
-      $("#f-text", modalForm).value = txt;
-      const nameInput = $("#f-name", modalForm);
-      if (!nameInput.value.trim()) nameInput.value = file.name.replace(/\.[^.]+$/, "");
-      updateImportPreview();
-    });
+    const nameInput = $("#f-name", modalForm);
+    try {
+      if (/\.rem$/i.test(file.name)) {
+        const { text, docName } = await readRemFile(await file.arrayBuffer());
+        $("#f-text", modalForm).value = text;
+        if (docName) nameInput.value = docName;
+        else if (!nameInput.value.trim())
+          nameInput.value = file.name.replace(/\.[^.]+$/, "");
+      } else {
+        const txt = await file.text();
+        $("#f-text", modalForm).value = txt;
+        if (!nameInput.value.trim())
+          nameInput.value = file.name.replace(/\.[^.]+$/, "");
+      }
+    } catch (err) {
+      toast(err && err.message ? err.message : "Could not read this file");
+    }
+    updateImportPreview();
   });
   updateImportPreview();
 }
