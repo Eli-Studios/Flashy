@@ -2365,6 +2365,7 @@ function collectRemNodes(obj, byId, parentId, out) {
       `__rf${synth++}`;
     if (byId.has(id)) return;
     if (o._id === undefined) o._id = id;
+    if (o.isDeleted === undefined && o.deletionReason != null) o.isDeleted = true;
     if (o.parent === undefined && o.parentId === undefined) o._inParent = parent || null;
     byId.set(id, o);
     out.push(o);
@@ -2384,7 +2385,7 @@ function remChildren(rem, byId) {
   } else {
     kids = [...byId.values()].filter((r) => (r.parent ?? r.parentId ?? r._inParent) === rem._id);
   }
-  return kids.sort((a, b) => (a.o ?? 0) - (b.o ?? 0));
+  return kids.sort((a, b) => (a.x ?? a.o ?? 0) - (b.x ?? b.o ?? 0));
 }
 
 function remParentId(rem) {
@@ -2400,6 +2401,11 @@ function remTagList(rem, byId) {
 }
 
 function remCardKind(rem, byId) {
+  const apuKeys =
+    rem.apu && typeof rem.apu === "object" && !Array.isArray(rem.apu)
+      ? Object.keys(rem.apu)
+      : [];
+  if (apuKeys.includes("mc")) return "mc";
   const names = remTagList(rem, byId);
   const crt = rem.crt && typeof rem.crt === "object" ? Object.keys(rem.crt) : [];
   if (names.some((n) => /list answer|list-answer|\blist\b/.test(n)) || crt.includes("sup"))
@@ -2425,6 +2431,7 @@ function remWantsTyped(rem, byId) {
 }
 
 function remIsDoc(rem, byId) {
+  if (rem.apu && typeof rem.apu === "object" && rem.apu.o && rem.apu.o.v !== false) return true;
   if (rem.crt && rem.crt.o !== undefined && rem.crt.o !== null) return true;
   if (rem.type === 3) return true;
   return remTagList(rem, byId).some(
@@ -2433,6 +2440,17 @@ function remIsDoc(rem, byId) {
 }
 
 function remIsFolder(rem, byId) {
+  const ps = rem.ps && typeof rem.ps === "object" ? rem.ps : null;
+  if (ps && ps.o_f) {
+    const flag = ps.o_f.v;
+    const raw = flag && typeof flag === "object" ? (flag.s ?? flag.v) : flag;
+    if (
+      raw === "true" ||
+      raw === true ||
+      (Array.isArray(raw) && raw.includes("true"))
+    )
+      return true;
+  }
   return remTagList(rem, byId).some((n) => n.includes("folder") && !n.includes("daily"));
 }
 
@@ -2537,6 +2555,56 @@ function remExtractCards(rem, byId, out, opts = {}) {
   }
 }
 
+function remRecordCards(rem, code, byId, out) {
+  const tia = remWantsTyped(rem, byId);
+  const push = (card) => {
+    if (!card.front || (card.type !== "cloze" && !card.back)) return;
+    out.push(tia ? { ...card, typeAnswer: true } : card);
+  };
+  const codeStr = String(code ?? "f");
+  const front = remRemText(rem, byId).trim();
+  const back = remRemBack(rem, byId);
+
+  if (codeStr !== "f" && codeStr !== "b") {
+    const parts = clozeParts(front);
+    if (!parts.length) return false;
+    parts.forEach((part, i) =>
+      push({ type: "cloze", front, back: part, clozeIndex: i })
+    );
+    return true;
+  }
+
+  let f = front;
+  let b = back;
+  const kids = remChildren(rem, byId).filter((k) => !k.isDeleted && k.type !== 6);
+
+  if (rem.type === 2) {
+    const parent = byId.get(remParentId(rem));
+    if (!f && parent) f = remRemText(parent, byId).trim();
+  } else if (remCardKind(rem, byId) === "mc") {
+    const items = kids.map((k) => remRemText(k, byId).trim()).filter(Boolean);
+    if (items.length) {
+      let ci = kids.findIndex((k) => remIsBold(k, byId));
+      if (ci === -1) ci = 0;
+      b = items.map((s, i) => (i === ci ? `\u2713 ${s}` : s)).join("\n");
+    }
+  } else if (!b && kids.length) {
+    const lines = kids
+      .filter((k) => k.type !== 2)
+      .map((k) => remRemText(k, byId).trim())
+      .filter(Boolean);
+    if (lines.length) b = lines.join("\n");
+  }
+
+  if (codeStr === "b") {
+    if (!b) return true;
+    push({ type: "basic", front: b, back: f });
+  } else {
+    push({ type: "basic", front: f, back: b });
+  }
+  return true;
+}
+
 function remJsonToText(json) {
   const byId = new Map();
   const rems = collectRemNodes(json, byId, null, []);
@@ -2586,13 +2654,47 @@ function remJsonToText(json) {
 function remJsonToStructure(json, opts = {}) {
   const byId = new Map();
   const rems = collectRemNodes(json, byId, null, []);
+  const cardDocs = Array.isArray(opts.cardDocs) ? opts.cardDocs : null;
   const cardsOf = new Map();
-  for (const rem of rems) {
-    if (rem.isDeleted) continue;
-    const cards = [];
-    remExtractCards(rem, byId, cards, opts);
-    if (cards.length) cardsOf.set(rem._id, cards);
+  let occluded = 0;
+  if (cardDocs) {
+    for (const cd of cardDocs) {
+      const rem = byId.get(cd.rId) || byId.get(cd.remId) || byId.get(cd.rem);
+      if (!rem || rem.isDeleted) continue;
+      const cards = [];
+      if (!remRecordCards(rem, cd.c, byId, cards)) {
+        occluded++;
+        continue;
+      }
+      const kept = cards.filter(
+        (c) => c.front && (c.type === "cloze" || c.back)
+      );
+      if (!kept.length) continue;
+      const list = (cardsOf.get(rem._id) ?? []).concat(kept);
+      cardsOf.set(rem._id, list);
+    }
+  } else {
+    for (const rem of rems) {
+      if (rem.isDeleted) continue;
+      const cards = [];
+      remExtractCards(rem, byId, cards, opts);
+      if (cards.length) cardsOf.set(rem._id, cards);
+    }
   }
+
+  const kidsIndex = new Map();
+  for (const rem of rems) {
+    if (rem.isDeleted || rem.type === 6) continue;
+    let p = remParentId(rem);
+    while (p && byId.has(p) && byId.get(p).type === 6) p = remParentId(byId.get(p));
+    if (!p) continue;
+    if (!kidsIndex.has(p)) kidsIndex.set(p, []);
+    kidsIndex.get(p).push(rem);
+  }
+  const structKids = (rem) =>
+    (kidsIndex.get(rem._id) ?? []).sort(
+      (a, b) => (a.x ?? a.o ?? 0) - (b.x ?? b.o ?? 0)
+    );
 
   const subCards = new Map();
   const inProgress = new Set();
@@ -2601,7 +2703,7 @@ function remJsonToStructure(json, opts = {}) {
     if (inProgress.has(rem._id)) return [];
     inProgress.add(rem._id);
     let cards = [...(cardsOf.get(rem._id) ?? [])];
-    for (const k of remChildren(rem, byId)) {
+    for (const k of structKids(rem)) {
       if (k.isDeleted || k.type === 6) continue;
       cards = cards.concat(computeSub(k));
     }
@@ -2619,10 +2721,7 @@ function remJsonToStructure(json, opts = {}) {
     structInProgress.add(rem._id);
     let s;
     if (remIsDoc(rem, byId) || rem.type === 1 || rem.type === 2) s = true;
-    else
-      s = remChildren(rem, byId).some(
-        (k) => !k.isDeleted && k.type !== 6 && isStructural(k)
-      );
+    else s = structKids(rem).some((k) => !k.isDeleted && k.type !== 6 && isStructural(k));
     structInProgress.delete(rem._id);
     structural.set(rem._id, s);
     return s;
@@ -2631,7 +2730,7 @@ function remJsonToStructure(json, opts = {}) {
   const build = (rem, path) => {
     if (path.has(rem._id)) return null;
     path.add(rem._id);
-    const kids = remChildren(rem, byId).filter(
+    const kids = structKids(rem).filter(
       (k) => !k.isDeleted && k.type !== 6 && isStructural(k)
     );
     const childNodes = [];
@@ -2692,7 +2791,12 @@ function remJsonToStructure(json, opts = {}) {
     } else node.children.forEach(count);
   };
   roots.forEach(count);
-  return { roots, totals: { pages, cards } };
+  const skipped = cardDocs ? Math.max(0, cardDocs.length - cards - occluded) : 0;
+  return {
+    roots,
+    totals: { pages, cards, occluded: cardDocs ? occluded : 0, skipped },
+    exact: !!cardDocs,
+  };
 }
 
 function unzipBuffer(u8) {
@@ -2834,8 +2938,20 @@ async function readRemFile(buffer, opts = {}) {
   const u8 = new Uint8Array(buffer);
   const dec = new TextDecoder();
   const entries = [];
+  const cardDocsArrs = [];
   const pushJson = (name, data) => {
     const vals = parseJsonLoose(dec.decode(data));
+    if (/cards\.json$/i.test(name)) {
+      for (const v of vals) {
+        const docs = Array.isArray(v)
+          ? v
+          : Array.isArray(v?.docs)
+          ? v.docs
+          : null;
+        if (docs) cardDocsArrs.push(docs);
+      }
+      return;
+    }
     if (vals.length > 1) entries.push({ name, json: vals });
     else entries.push(...vals.map((json) => ({ name, json })));
   };
@@ -2856,7 +2972,6 @@ async function readRemFile(buffer, opts = {}) {
         } catch (e) {
           inflateErr = inflateErr || e;
         }
-        if (/rem\.json$/i.test(name) && entries.length) break;
       }
     };
     let files = new Map();
@@ -2875,9 +2990,10 @@ async function readRemFile(buffer, opts = {}) {
     pushJson("rem.json", u8);
   }
   let best = null;
+  const cardDocs = cardDocsArrs[0] ?? null;
   for (const { json } of entries) {
     try {
-      const st = remJsonToStructure(json, opts);
+      const st = remJsonToStructure(json, { ...opts, cardDocs });
       if (!best || st.totals.cards > best.totals.cards) best = st;
     } catch {}
   }
@@ -2927,10 +3043,14 @@ function renderRemStructurePreview(box, btn) {
     n.children.forEach(count);
   };
   st.roots.forEach(count);
+  const occ = st.totals.occluded ?? 0;
+  const skip = st.totals.skipped ?? 0;
   box.innerHTML = `
     <div class="imp-meta">RemNote structure · <strong>${st.totals.pages}</strong> page${
     st.totals.pages === 1 ? "" : "s"
-  } · <strong>${st.totals.cards}</strong> card${st.totals.cards === 1 ? "" : "s"}</div>
+  } · <strong>${st.totals.cards}</strong> card${st.totals.cards === 1 ? "" : "s"}${
+    occ ? ` · ${occ} image occlusion` : ""
+  }${skip ? ` · ${skip} skipped (deleted or image-only)` : ""}</div>
     ${lines.join("")}
     ${total > shown ? `<div class="imp-more">+ ${total - shown} more…</div>` : ""}`;
   btn.textContent = `Import ${st.totals.pages} page${
@@ -2946,7 +3066,7 @@ function updateImportPreview() {
   const targetField = $("#f-target-field", modalForm);
   if (targetField) targetField.hidden = !!impRemStructure;
   const bwField = $("#f-bothways-field", modalForm);
-  if (bwField) bwField.hidden = !impRemStructure;
+  if (bwField) bwField.hidden = !impRemStructure || !!impRemStructure.exact;
   if (impRemStructure) {
     $("#f-newpage-field", modalForm).hidden = true;
     renderRemStructurePreview(box, btn);
