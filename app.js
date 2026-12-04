@@ -2269,10 +2269,14 @@ function parseImportText(text, format = "auto") {
 /* ---------- .rem import (RemNote Complete export) ---------- */
 
 function remClozeKey(el) {
-  const k = Object.keys(el).find(
-    (k) => k.toLowerCase() === "cloze" && typeof el[k] === "string"
-  );
-  return k ? el[k] : null;
+  if (el && typeof el === "object") {
+    if (typeof el.cId === "string") return el.cId;
+    const k = Object.keys(el).find(
+      (k) => k.toLowerCase() === "cloze" && typeof el[k] === "string"
+    );
+    if (k) return el[k];
+  }
+  return null;
 }
 
 function remElText(el, byId) {
@@ -2320,6 +2324,11 @@ function remRichToText(rt, byId) {
 
 function remRemText(rem, byId) {
   return remRichToText(rem.text ?? rem.key ?? rem.name ?? "", byId);
+}
+
+function remRemBack(rem, byId) {
+  const bt = rem.backText ?? rem.value;
+  return bt ? remRichToText(bt, byId).trim() : "";
 }
 
 function collectRemNodes(obj, byId, parentId, out) {
@@ -2381,21 +2390,131 @@ function remParentId(rem) {
   return rem.parent ?? rem.parentId ?? rem._inParent ?? null;
 }
 
-function remCardKind(rem, byId) {
-  const tags = rem.typeTags ?? rem.tags ?? [];
-  const names = tags
+function remTagList(rem, byId) {
+  const tags = rem.typeTags ?? rem.typeParents ?? rem.tags ?? [];
+  return tags
     .map((t) => byId.get(typeof t === "string" ? t : t?._id))
     .filter(Boolean)
     .map((r) => remRemText(r, byId).trim().toLowerCase());
-  if (names.some((n) => /^(list answer|list-answer|list)$/.test(n))) return "list";
-  if (names.some((n) => /^(multiple choice|multiple-choice|mc)$/.test(n))) return "mc";
+}
+
+function remCardKind(rem, byId) {
+  const names = remTagList(rem, byId);
+  const crt = rem.crt && typeof rem.crt === "object" ? Object.keys(rem.crt) : [];
+  if (names.some((n) => /list answer|list-answer|\blist\b/.test(n)) || crt.includes("sup"))
+    return "list";
+  if (
+    names.some((n) => /multiple choice|multiple-choice|\bmc\b/.test(n)) ||
+    crt.includes("tl")
+  )
+    return "mc";
   if (
     names.some((n) =>
-      /^(prompt|card|flashcard|basic card|multi-line|multiline|multi line)$/.test(n)
-    )
+      /^(prompt limbo|prompt|card|flashcard|basic card|multi-line|multiline|multi line)$/.test(n)
+    ) ||
+    crt.includes("v") ||
+    crt.includes("ia")
   )
     return "basic";
   return null;
+}
+
+function remWantsTyped(rem, byId) {
+  return remTagList(rem, byId).some((n) => /type in answer|\btia\b/.test(n));
+}
+
+function remIsDoc(rem, byId) {
+  if (rem.crt && rem.crt.o) return true;
+  if (rem.type === 3) return true;
+  return remTagList(rem, byId).some(
+    (n) => (n.includes("document") || n.includes("folder")) && !n.includes("daily")
+  );
+}
+
+function remIsBold(rem, byId) {
+  const rt = rem.text ?? rem.key ?? rem.name;
+  if (!Array.isArray(rt)) return false;
+  return rt.some(
+    (el) =>
+      el &&
+      typeof el === "object" &&
+      !Array.isArray(el) &&
+      (el.b === true || el.bold === true)
+  );
+}
+
+const REM_POWERUP_NAME_RE =
+  /^(?:[^\p{L}\p{N}]*)(card|prompt limbo|prompt|list answer|multiple choice|document|folder|tag|concept|descriptor|extra card detail|image occlusion|type in answer|daily document|all documents|today's documents|trash)\s*$/iu;
+
+function remNodeName(rem, byId) {
+  return stripInlineMd(remRemText(rem, byId)) || "(Untitled)";
+}
+
+function remExtractCards(rem, byId, out) {
+  const tia = remWantsTyped(rem, byId);
+  const push = (card) => {
+    if (!card.front || (card.type !== "cloze" && !card.back)) return;
+    out.push(tia ? { ...card, typeAnswer: true } : card);
+  };
+  const front = remRemText(rem, byId).trim();
+  const back = remRemBack(rem, byId);
+
+  if (clozeParts(front).length) {
+    clozeParts(front).forEach((part, i) =>
+      push({ type: "cloze", front, back: part, clozeIndex: i })
+    );
+    return;
+  }
+
+  const kind = remCardKind(rem, byId);
+  const kids = remChildren(rem, byId).filter((k) => !k.isDeleted && k.type !== 6);
+
+  if (kind === "list" || kind === "mc") {
+    const items = kids.map((k) => remRemText(k, byId).trim()).filter(Boolean);
+    if (!items.length) {
+      push({ type: "basic", front, back });
+      return;
+    }
+    if (kind === "list") {
+      push({
+        type: "basic",
+        front,
+        back: items.map((s, i) => `${i + 1}. ${s}`).join("\n"),
+      });
+    } else {
+      let ci = kids.findIndex((k) => remIsBold(k, byId));
+      if (ci === -1) ci = 0;
+      push({
+        type: "basic",
+        front,
+        back: items.map((s, i) => (i === ci ? `\u2713 ${s}` : s)).join("\n"),
+      });
+    }
+    return;
+  }
+
+  if (rem.type === 2) {
+    const parent = byId.get(remParentId(rem));
+    if (parent && parent.type === 1) {
+      const pf = remRemText(parent, byId).trim();
+      push({ type: "basic", front: pf, back: [front, back].filter(Boolean).join("\n") });
+      return;
+    }
+  }
+
+  if (front && back) {
+    push({ type: "basic", front, back });
+    return;
+  }
+
+  if (front && !remIsDoc(rem, byId)) {
+    const sep = findImportSep(front);
+    if (sep && !sep.skip) {
+      const f = front.slice(0, sep.i).trim();
+      const b = front.slice(sep.i + sep.m.length).trim();
+      push({ type: "basic", front: f, back: b });
+    }
+  }
 }
 
 function remJsonToText(json) {
@@ -2419,7 +2538,7 @@ function remJsonToText(json) {
     if (depth === 0 && docName === null) {
       docName = text;
     }
-    const back = rem.backText ? remRichToText(rem.backText, byId).trim() : "";
+    const back = remRemBack(rem, byId);
     if (clozeParts(text).length) {
       lines.push(`${pad}- ${text}`);
     } else if (back) {
@@ -2440,6 +2559,112 @@ function remJsonToText(json) {
   };
   for (const r of roots) emit(r, 0);
   return { text: lines.join("\n"), docName };
+}
+
+/* ---------- .rem structure import (RemNote docs/folders -> Flashy nodes) ---------- */
+
+function remJsonToStructure(json) {
+  const byId = new Map();
+  const rems = collectRemNodes(json, byId, null, []);
+  const cardsOf = new Map();
+  for (const rem of rems) {
+    if (rem.isDeleted) continue;
+    const cards = [];
+    remExtractCards(rem, byId, cards);
+    if (cards.length) cardsOf.set(rem._id, cards);
+  }
+
+  const subCards = new Map();
+  const inProgress = new Set();
+  const computeSub = (rem) => {
+    if (subCards.has(rem._id)) return subCards.get(rem._id);
+    if (inProgress.has(rem._id)) return [];
+    inProgress.add(rem._id);
+    let cards = [...(cardsOf.get(rem._id) ?? [])];
+    for (const k of remChildren(rem, byId)) {
+      if (k.isDeleted || k.type === 6) continue;
+      cards = cards.concat(computeSub(k));
+    }
+    inProgress.delete(rem._id);
+    subCards.set(rem._id, cards);
+    return cards;
+  };
+  for (const rem of rems) computeSub(rem);
+
+  const structural = new Map();
+  const structInProgress = new Set();
+  const isStructural = (rem) => {
+    if (structural.has(rem._id)) return structural.get(rem._id);
+    if (structInProgress.has(rem._id)) return false;
+    structInProgress.add(rem._id);
+    let s;
+    if (remIsDoc(rem, byId) || rem.type === 1 || rem.type === 2) s = true;
+    else
+      s = remChildren(rem, byId).some(
+        (k) => !k.isDeleted && k.type !== 6 && isStructural(k)
+      );
+    structInProgress.delete(rem._id);
+    structural.set(rem._id, s);
+    return s;
+  };
+
+  const build = (rem, path) => {
+    if (path.has(rem._id)) return null;
+    path.add(rem._id);
+    const kids = remChildren(rem, byId).filter(
+      (k) => !k.isDeleted && k.type !== 6 && isStructural(k)
+    );
+    const childNodes = [];
+    for (const k of kids) {
+      const sub = build(k, path);
+      if (sub) childNodes.push(sub);
+    }
+    path.delete(rem._id);
+
+    const covered = new Set();
+    for (const cn of childNodes) for (const c of cn._sub) covered.add(c);
+    const loose = (subCards.get(rem._id) ?? []).filter((c) => !covered.has(c));
+    const name = remNodeName(rem, byId);
+    const isDoc = remIsDoc(rem, byId);
+
+    if (!childNodes.length) {
+      if (!loose.length && (!isDoc || REM_POWERUP_NAME_RE.test(name))) return null;
+      return { name, kind: "page", cards: loose, children: [], _sub: [...loose] };
+    }
+    const node = { name, kind: "folder", cards: [], children: childNodes };
+    if (loose.length)
+      node.children.unshift({ name, kind: "page", cards: loose, children: [], _sub: [...loose] });
+    node._sub = [...loose];
+    for (const cn of childNodes) node._sub.push(...cn._sub);
+    return node;
+  };
+
+  const clean = (node) => ({
+    name: node.name,
+    kind: node.kind,
+    cards: node.cards,
+    children: node.children.map(clean),
+  });
+
+  const roots = [];
+  for (const rem of rems) {
+    if (rem.isDeleted || rem.type === 6) continue;
+    const p = remParentId(rem);
+    if (p && byId.has(p)) continue;
+    const node = build(rem, new Set());
+    if (node) roots.push(clean(node));
+  }
+
+  let pages = 0;
+  let cards = 0;
+  const count = (node) => {
+    if (node.kind === "page") {
+      pages++;
+      cards += node.cards.length;
+    } else node.children.forEach(count);
+  };
+  roots.forEach(count);
+  return { roots, totals: { pages, cards } };
 }
 
 function unzipBuffer(u8) {
@@ -2587,6 +2812,7 @@ async function readRemFile(buffer) {
     else entries.push(...vals.map((json) => ({ name, json })));
   };
   if (u8[0] === 0x50 && u8[1] === 0x4b) {
+    let inflateErr = null;
     const readZip = async (fm) => {
       const names = [...fm.keys()].sort((a, b) => {
         const ar = /rem\.json$/i.test(a) ? 0 : 1;
@@ -2599,7 +2825,9 @@ async function readRemFile(buffer) {
         try {
           const data = f.method === 8 ? await inflateRemEntry(f.data) : f.data;
           pushJson(name, data);
-        } catch {}
+        } catch (e) {
+          inflateErr = inflateErr || e;
+        }
         if (/rem\.json$/i.test(name) && entries.length) break;
       }
     };
@@ -2610,14 +2838,27 @@ async function readRemFile(buffer) {
     await readZip(files);
     if (!entries.length) await readZip(scanLocalHeaders(u8));
     if (!entries.length)
-      throw new Error("Couldn't find any JSON data in this .rem archive.");
+      throw new Error(
+        inflateErr
+          ? inflateErr.message
+          : "Couldn't find any JSON data in this .rem archive."
+      );
   } else {
     pushJson("rem.json", u8);
   }
+  let best = null;
+  for (const { json } of entries) {
+    try {
+      const st = remJsonToStructure(json);
+      if (!best || st.totals.cards > best.totals.cards) best = st;
+    } catch {}
+  }
   for (const { json } of entries) {
     const { text, docName } = remJsonToText(json);
-    if (text.trim()) return { text, docName };
+    if (text.trim()) return { text, docName, structure: best };
   }
+  if (best && (best.totals.pages || best.totals.cards))
+    return { text: "", docName: null, structure: best };
   throw new Error("No rems found in this .rem file.");
 }
 
@@ -2629,11 +2870,57 @@ const IMPORT_MODE_LABELS = {
   empty: "Empty",
 };
 
+let impRemStructure = null;
+
+function renderRemStructurePreview(box, btn) {
+  const st = impRemStructure;
+  const lines = [];
+  const walk = (node, depth) => {
+    if (lines.length >= 14) return;
+    lines.push(
+      `<div class="imp-row"${
+        depth ? ` style="padding-left:${10 + depth * 16}px"` : ""
+      }><span class="imp-front">${esc(
+        node.kind === "folder" ? `${node.name}/` : node.name
+      )}</span><span class="imp-back">${esc(
+        node.kind === "page"
+          ? `${node.cards.length} card${node.cards.length === 1 ? "" : "s"}`
+          : ""
+      )}</span></div>`
+    );
+    for (const c of node.children) walk(c, depth + 1);
+  };
+  for (const r of st.roots) walk(r, 0);
+  const shown = lines.length;
+  let total = 0;
+  const count = (n) => {
+    total++;
+    n.children.forEach(count);
+  };
+  st.roots.forEach(count);
+  box.innerHTML = `
+    <div class="imp-meta">RemNote structure · <strong>${st.totals.pages}</strong> page${
+    st.totals.pages === 1 ? "" : "s"
+  } · <strong>${st.totals.cards}</strong> card${st.totals.cards === 1 ? "" : "s"}</div>
+    ${lines.join("")}
+    ${total > shown ? `<div class="imp-more">+ ${total - shown} more…</div>` : ""}`;
+  btn.textContent = `Import ${st.totals.pages} page${
+    st.totals.pages === 1 ? "" : "s"
+  } · ${st.totals.cards} card${st.totals.cards === 1 ? "" : "s"}`;
+}
+
 function updateImportPreview() {
   const box = $("#imp-preview", modalForm);
   const err = $("#imp-err", modalForm);
   const btn = $("#btn-do-import", modalForm);
   err.hidden = true;
+  const targetField = $("#f-target-field", modalForm);
+  if (targetField) targetField.hidden = !!impRemStructure;
+  if (impRemStructure) {
+    $("#f-newpage-field", modalForm).hidden = true;
+    renderRemStructurePreview(box, btn);
+    return;
+  }
   const text = $("#f-text", modalForm).value;
   if (!text.trim()) {
     box.innerHTML = `<div class="imp-empty">Paste text or choose a file to see a preview.</div>`;
@@ -2664,6 +2951,7 @@ function updateImportPreview() {
 }
 
 function importDialog() {
+  impRemStructure = null;
   const pages = state.nodes
     .filter((n) => n.type === "page")
     .sort((a, b) => pathLabel(a.id).localeCompare(pathLabel(b.id)));
@@ -2685,7 +2973,7 @@ function importDialog() {
         <textarea id="f-text" rows="7" placeholder="- Question >> Answer\n- What is a multi-line card? >>\n  - Its indented bullets are the answer\n- Cloze: the {{mitochondria}} makes ATP"></textarea>
         <div class="hint">Understands RemNote exports: <code>Q &gt;&gt; A</code>, <code>Q == A</code>, <code>Q → A</code>, multi-line fronts ending in <code>&gt;&gt;</code>, <code>{{cloze}}</code> with <code>{({hints})}</code>, <code>&gt;&gt;1.</code> lists, <code>&gt;&gt;A)</code> choices, <code>::</code> concepts — plus CSV and plain indented Q&amp;A.</div>
       </div>
-      <div class="field">
+      <div class="field" id="f-target-field">
         <label for="f-target">Import into</label>
         <select id="f-target">
           <option value="new">➕ New page…</option>
@@ -2723,18 +3011,26 @@ function importDialog() {
     textArea.value = "";
     try {
       if (/\.rem$/i.test(file.name)) {
-        const { text, docName } = await readRemFile(await file.arrayBuffer());
+        const { text, docName, structure } = await readRemFile(
+          await file.arrayBuffer()
+        );
         textArea.value = text;
+        impRemStructure =
+          structure && (structure.totals.pages || structure.totals.cards)
+            ? structure
+            : null;
         if (docName) nameInput.value = docName;
         else if (!prevName.trim())
           nameInput.value = file.name.replace(/\.[^.]+$/, "");
       } else {
+        impRemStructure = null;
         const txt = await file.text();
         textArea.value = txt;
         if (!prevName.trim())
           nameInput.value = file.name.replace(/\.[^.]+$/, "");
       }
     } catch (err) {
+      impRemStructure = null;
       textArea.value = prevText;
       nameInput.value = prevName;
       const msg = err && err.message ? err.message : "Could not read this file";
@@ -2748,6 +3044,10 @@ function importDialog() {
 }
 
 function submitImport() {
+  if (impRemStructure) {
+    submitRemStructureImport();
+    return;
+  }
   const { cards } = parseImportText($("#f-text", modalForm).value, "auto");
   const err = $("#imp-err", modalForm);
   if (!cards.length) {
@@ -2810,6 +3110,78 @@ function submitImport() {
     `Imported ${added} card${added === 1 ? "" : "s"} into "${pageName}"${
       dups ? ` — ${dups} duplicate${dups === 1 ? "" : "s"} skipped` : ""
     }`
+  );
+}
+
+function submitRemStructureImport() {
+  const st = impRemStructure;
+  impRemStructure = null;
+  const tops = childNodes(null);
+  let order = tops.length ? Math.max(...tops.map((n) => n.order ?? 0)) + 1 : 0;
+  let pages = 0;
+  let added = 0;
+  let dups = 0;
+  let rootId = null;
+
+  const addCards = (pageId, cards) => {
+    const seen = new Set(
+      state.cards
+        .filter((c) => c.nodeId === pageId)
+        .map((c) => `${c.type}|${c.front}|${c.type === "cloze" ? c.clozeIndex : c.back}`)
+    );
+    for (const c of cards) {
+      const base = {
+        id: uid(),
+        nodeId: pageId,
+        typeAnswer: c.typeAnswer,
+        ease: 2.5,
+        interval: 0,
+        due: 0,
+        reps: 0,
+        lapses: 0,
+      };
+      const card =
+        c.type === "cloze"
+          ? { ...base, type: "cloze", front: c.front, back: c.back, clozeIndex: c.clozeIndex }
+          : { ...base, type: "basic", front: c.front, back: c.back, clozeIndex: 0 };
+      const k = `${card.type}|${card.front}|${
+        card.type === "cloze" ? card.clozeIndex : card.back
+      }`;
+      if (seen.has(k)) {
+        dups++;
+        continue;
+      }
+      seen.add(k);
+      state.cards.push(card);
+      added++;
+    }
+  };
+
+  const walk = (t, parentId) => {
+    const node = {
+      id: uid(),
+      parentId,
+      type: t.children.length ? "folder" : "page",
+      name: t.name,
+      createdAt: Date.now(),
+      order: order++,
+    };
+    state.nodes.push(node);
+    pages++;
+    if (!rootId) rootId = node.id;
+    if (t.kind === "page") addCards(node.id, t.cards);
+    for (const ch of t.children) walk(ch, node.id);
+  };
+  for (const r of st.roots) walk(r, null);
+
+  save();
+  modal.close();
+  if (rootId) setView({ name: "node", nodeId: rootId });
+  render();
+  toast(
+    `Imported ${pages} page${pages === 1 ? "" : "s"} and ${added} card${
+      added === 1 ? "" : "s"
+    }${dups ? ` — ${dups} duplicate${dups === 1 ? "" : "s"} skipped` : ""}`
   );
 }
 
