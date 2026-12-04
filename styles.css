@@ -69,8 +69,8 @@
   --border: #dccfa9;
   --text: #443b29;
   --text-muted: #96886a;
-  --accent: #5b72a3;
-  --accent-soft: rgba(91, 114, 163, 0.15);
+  --accent: #7a5c38;
+  --accent-soft: rgba(122, 92, 56, 0.16);
   --on-accent: #fbf6ea;
   --again: #b3402e;
   --again-soft: rgba(179, 64, 46, 0.13);
@@ -78,8 +78,8 @@
   --hard-soft: rgba(180, 119, 31, 0.14);
   --good: #567d3e;
   --good-soft: rgba(86, 125, 62, 0.15);
-  --easy: #3e7a8a;
-  --easy-soft: rgba(62, 122, 138, 0.14);
+  --easy: #7d5470;
+  --easy-soft: rgba(125, 84, 112, 0.13);
   --shadow: 0 6px 18px rgba(96, 80, 50, 0.16);
   --radius: 10px;
   --font: Georgia, "Times New Roman", "Iowan Old Style", serif;
