@@ -2425,11 +2425,15 @@ function remWantsTyped(rem, byId) {
 }
 
 function remIsDoc(rem, byId) {
-  if (rem.crt && rem.crt.o) return true;
+  if (rem.crt && rem.crt.o !== undefined && rem.crt.o !== null) return true;
   if (rem.type === 3) return true;
   return remTagList(rem, byId).some(
     (n) => (n.includes("document") || n.includes("folder")) && !n.includes("daily")
   );
+}
+
+function remIsFolder(rem, byId) {
+  return remTagList(rem, byId).some((n) => n.includes("folder") && !n.includes("daily"));
 }
 
 function remIsBold(rem, byId) {
@@ -2644,8 +2648,16 @@ function remJsonToStructure(json, opts = {}) {
     const isDoc = remIsDoc(rem, byId);
 
     if (!childNodes.length) {
-      if (!loose.length && (!isDoc || REM_POWERUP_NAME_RE.test(name))) return null;
-      return { name, kind: "page", cards: loose, children: [], _sub: [...loose] };
+      if (loose.length)
+        return { name, kind: "page", cards: loose, children: [], _sub: [...loose] };
+      if (!isDoc || REM_POWERUP_NAME_RE.test(name)) return null;
+      return {
+        name,
+        kind: remIsFolder(rem, byId) ? "folder" : "page",
+        cards: [],
+        children: [],
+        _sub: [],
+      };
     }
     const node = { name, kind: "folder", cards: [], children: childNodes };
     if (loose.length)
