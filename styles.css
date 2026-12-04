@@ -335,14 +335,17 @@ textarea { resize: vertical; min-height: 5.5rem; }
 }
 
 .lib-tree {
-  /* Grows and shrinks with the visible tree; keeps a small drop zone so
-     rows can still be dragged back to the top level via empty space */
-  min-height: 130px;
-  padding: 0.5rem;
+  /* Hugs its content: a slim permanent drop strip below the last row keeps
+     "drop on empty space to move to top level" working without leaving a
+     large empty block when folders are collapsed */
+  min-height: 56px;
+  padding: 0.5rem 0.5rem 1.4rem;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
 }
+
+.lib-tree > .empty { background: transparent; }
 
 .lib-tree .tree-row {
   padding-top: 0.6rem;

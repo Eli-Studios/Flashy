@@ -421,17 +421,18 @@ function moveNodeRelative(id, targetId, position) {
 function attachRootDrop(el, targetId = null) {
   if (el.dataset.rootDrop) return;
   el.dataset.rootDrop = "1";
+  const onRootSpace = (t) => !(t && t.closest && t.closest(".tree-row"));
   el.addEventListener("dragover", (e) => {
-    if (e.target !== el) return;
+    if (!onRootSpace(e.target)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     el.classList.add("drop-root");
   });
   el.addEventListener("dragleave", (e) => {
-    if (e.target === el) el.classList.remove("drop-root");
+    if (onRootSpace(e.target)) el.classList.remove("drop-root");
   });
   el.addEventListener("drop", (e) => {
-    if (e.target !== el) return;
+    if (!onRootSpace(e.target)) return;
     e.preventDefault();
     el.classList.remove("drop-root");
     moveNode(e.dataTransfer.getData("text/plain"), targetId);
@@ -868,6 +869,11 @@ function renderLibrary(main) {
   const tree = $("#lib-tree", main);
   buildTree(tree, { dnd: true });
   attachRootDrop(tree);
+  if (!tree.querySelector(".tree-row")) {
+    tree.innerHTML = `
+      <div class="empty">Nothing here yet.<br>
+        Create a folder or a page, or import your RemNote export.</div>`;
+  }
   $("#btn-lib-expand", main).onclick = () => setAllFolders(false);
   $("#btn-lib-collapse", main).onclick = () => setAllFolders(true);
   $("#btn-add-folder", main).onclick = () => newNodeDialog("folder");
