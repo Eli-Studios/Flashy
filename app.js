@@ -418,7 +418,7 @@ function moveNodeRelative(id, targetId, position) {
 }
 
 /* Dropping on this element's own empty space moves the node to the top level */
-function attachRootDrop(el) {
+function attachRootDrop(el, targetId = null) {
   if (el.dataset.rootDrop) return;
   el.dataset.rootDrop = "1";
   el.addEventListener("dragover", (e) => {
@@ -434,7 +434,7 @@ function attachRootDrop(el) {
     if (e.target !== el) return;
     e.preventDefault();
     el.classList.remove("drop-root");
-    moveNode(e.dataTransfer.getData("text/plain"), null);
+    moveNode(e.dataTransfer.getData("text/plain"), targetId);
   });
 }
 
@@ -528,18 +528,37 @@ function render() {
   renderedView = { ...view };
 }
 
-/* RemNote-like stable auto color for folder icons */
-function folderHue(id) {
+/* RemNote-like folder colors: a curated palette cycled per sibling group,
+   seeded by the parent so different branches start at different shades */
+const FOLDER_PALETTE = [
+  "#e5484d",
+  "#f76b15",
+  "#ffb224",
+  "#30a46c",
+  "#12a594",
+  "#0091ff",
+  "#6e56cf",
+  "#d6409f",
+];
+
+function hashStr(s) {
   let h = 0;
-  const s = String(id ?? "");
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  return h % 360;
+  const t = String(s ?? "");
+  for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0;
+  return h;
 }
 
-function folderIconHtml(node) {
-  const hue = folderHue(node.id);
+function folderColorFor(node) {
+  const siblings = childNodes(node.parentId).filter((n) => n.type === "folder");
+  const idx = Math.max(0, siblings.findIndex((n) => n.id === node.id));
+  const base = hashStr(node.parentId ?? "root") % FOLDER_PALETTE.length;
+  return FOLDER_PALETTE[(base + idx) % FOLDER_PALETTE.length];
+}
+
+function folderIconHtml(node, color) {
+  const c = color || folderColorFor(node);
   return `<svg class="folder-icon" viewBox="0 0 24 24" aria-hidden="true"
-      style="color:hsl(${hue} 62% 55%)">
+      style="color:${c}">
     <path fill="currentColor" d="M3 6a2 2 0 0 1 2-2h4.4l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/>
   </svg>`;
 }
@@ -574,7 +593,9 @@ function buildTree(container, opts = {}) {
               : ""
           }
         </span>
-        <span class="name">${isFolder ? folderIconHtml(node) : "📄"} ${esc(node.name)}${
+        <span class="name">${
+          isFolder ? folderIconHtml(node) : "📄"
+        } ${esc(node.name)}${
         nodeHasExam(node.id) ? " 📅" : ""
       }</span>
         <span class="badge ${n ? "" : "zero"}">${n}</span>`;
@@ -637,7 +658,7 @@ function buildTree(container, opts = {}) {
       if (isFolder && !node.collapsed) addRows(node.id, depth + 1);
     }
   };
-  addRows(null, 0);
+  addRows(opts.rootId ?? null, 0);
 }
 
 function renderSidebar() {
@@ -882,7 +903,7 @@ function renderFolder(main, folder) {
       ${crumbsHtml(folder)}
       <div class="view-header">
         <div>
-          <h1>📁 ${esc(folder.name)}</h1>
+          <h1>${folderIconHtml(folder)} ${esc(folder.name)}</h1>
           <p class="subtitle">${pages.length} page${pages.length === 1 ? "" : "s"} \u00b7
             ${cards.length} card${cards.length === 1 ? "" : "s"} \u00b7
             ${allStudied ? "all studied" : `${n} to study`}</p>
@@ -891,6 +912,8 @@ function renderFolder(main, folder) {
           <button class="btn btn-primary" id="btn-study" ${
             cards.length ? "" : "disabled"
           }>${allStudied ? "🔁 Study again" : "\u25b6 Study"}</button>
+          <button class="btn btn-ghost" id="btn-folder-expand" title="Expand all folders">Expand all</button>
+          <button class="btn btn-ghost" id="btn-folder-collapse" title="Collapse all folders">Collapse all</button>
           <button class="btn btn-ghost" id="btn-add-page">📄 Page</button>
           <button class="btn btn-ghost" id="btn-add-folder">📁 Folder</button>
           <button class="btn btn-ghost" id="btn-rename">Rename</button>
@@ -898,18 +921,21 @@ function renderFolder(main, folder) {
         </div>
       </div>
 
-      <div class="deck-grid" id="node-grid"></div>
+      <div class="lib-tree" id="folder-tree"></div>
     </div>`;
 
   bindBack(main);
   bindCrumbs(main);
 
-  const grid = $("#node-grid", main);
+  const tree = $("#folder-tree", main);
+  buildTree(tree, { dnd: true, rootId: folder.id });
+  attachRootDrop(tree, folder.id);
   if (!kids.length) {
-    grid.innerHTML = `<div class="empty">This folder is empty.<br>Add a page or a subfolder to organize your cards.</div>`;
+    tree.innerHTML = `<div class="empty">This folder is empty.<br>Add a page or a subfolder to organize your cards.</div>`;
   }
-  kids.forEach((child) => appendNodeCard(grid, child));
 
+  $("#btn-folder-expand", main).onclick = () => setAllFolders(false);
+  $("#btn-folder-collapse", main).onclick = () => setAllFolders(true);
   $("#btn-study", main).onclick = () => startSession(folder.id, allStudied);
   $("#btn-add-page", main).onclick = () => newNodeDialog("page", folder.id);
   $("#btn-add-folder", main).onclick = () => newNodeDialog("folder", folder.id);
