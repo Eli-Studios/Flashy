@@ -1,4 +1,4 @@
-# RemFlash
+# Flashy
 
 A RemNote-inspired spaced-repetition flashcard app. Pure vanilla HTML, CSS, and JavaScript — no frameworks, no dependencies, no build step.
 
