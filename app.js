@@ -2282,7 +2282,7 @@ function remElText(el, byId) {
   if (typeof el !== "object") return "";
   const code = String(el.i ?? "");
   if (code === "q" || code === "REM" || code === "rem") {
-    const ref = byId && byId.get(el._id);
+    const ref = byId && (byId.get(el._id) || byId.get(el.id));
     if (ref) return remRemText(ref, byId);
   }
   if (typeof el.text === "string") {
@@ -2319,35 +2319,48 @@ function remRichToText(rt, byId) {
 }
 
 function remRemText(rem, byId) {
-  return remRichToText(rem.text ?? rem.name ?? "", byId);
+  return remRichToText(rem.text ?? rem.key ?? rem.name ?? "", byId);
 }
 
 function collectRemNodes(obj, byId, parentId, out) {
-  if (!obj || typeof obj !== "object") return out;
-  if (Array.isArray(obj)) {
-    for (const o of obj) collectRemNodes(o, byId, parentId, out);
-    return out;
-  }
-  const isRem =
-    typeof obj._id === "string" &&
-    (obj.text !== undefined ||
-      obj.name !== undefined ||
-      obj.backText !== undefined ||
-      obj.children !== undefined ||
-      obj.childrenIds !== undefined ||
-      obj.subBlocks !== undefined);
-  if (isRem && !byId.has(obj._id)) {
-    if (obj.parent === undefined && obj.parentId === undefined)
-      obj._inParent = parentId || null;
-    byId.set(obj._id, obj);
-    out.push(obj);
-  }
-  const nestedParent = isRem ? obj._id : parentId;
-  for (const v of Object.values(obj)) {
-    if (v && typeof v === "object" && !Array.isArray(v)) collectRemNodes(v, byId, nestedParent, out);
-    else if (Array.isArray(v) && v.some((x) => x && typeof x === "object" && !Array.isArray(x)))
-      collectRemNodes(v, byId, nestedParent, out);
-  }
+  const seen = new Set();
+  let synth = 0;
+  const walk = (o, parent, mapKey) => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) {
+      for (const x of o) walk(x, parent, null);
+      return;
+    }
+    if (seen.has(o)) return;
+    seen.add(o);
+    const isEl =
+      o.i !== undefined || Object.keys(o).some((k) => k.toLowerCase() === "cloze");
+    const content =
+      o.text !== undefined ||
+      o.name !== undefined ||
+      o.key !== undefined ||
+      o.backText !== undefined ||
+      o.children !== undefined ||
+      o.childrenIds !== undefined ||
+      o.subBlocks !== undefined;
+    if (isEl || !content) {
+      if (!isEl)
+        for (const [k, v] of Object.entries(o)) walk(v, parent, k);
+      return;
+    }
+    const id =
+      (typeof o._id === "string" && o._id) ||
+      (typeof o.id === "string" && o.id) ||
+      (typeof mapKey === "string" && /^[A-Za-z0-9_-]{5,}$/.test(mapKey) && mapKey) ||
+      `__rf${synth++}`;
+    if (byId.has(id)) return;
+    if (o._id === undefined) o._id = id;
+    if (o.parent === undefined && o.parentId === undefined) o._inParent = parent || null;
+    byId.set(id, o);
+    out.push(o);
+    for (const [k, v] of Object.entries(o)) walk(v, id, k);
+  };
+  walk(obj, parentId, null);
   return out;
 }
 
@@ -2374,9 +2387,14 @@ function remCardKind(rem, byId) {
     .map((t) => byId.get(typeof t === "string" ? t : t?._id))
     .filter(Boolean)
     .map((r) => remRemText(r, byId).trim().toLowerCase());
-  if (names.some((n) => /^(list answer|list-answer)$/.test(n))) return "list";
-  if (names.some((n) => /^(multiple choice|multiple-choice)$/.test(n))) return "mc";
-  if (names.some((n) => /^(prompt|card|flashcard|basic card)$/.test(n))) return "basic";
+  if (names.some((n) => /^(list answer|list-answer|list)$/.test(n))) return "list";
+  if (names.some((n) => /^(multiple choice|multiple-choice|mc)$/.test(n))) return "mc";
+  if (
+    names.some((n) =>
+      /^(prompt|card|flashcard|basic card|multi-line|multiline|multi line)$/.test(n)
+    )
+  )
+    return "basic";
   return null;
 }
 
@@ -2434,28 +2452,120 @@ function unzipBuffer(u8) {
     }
   }
   if (eocd < 0) throw new Error("Not a .rem archive (missing zip directory).");
-  const count = dv.getUint16(eocd + 10, true);
+  let count = dv.getUint16(eocd + 10, true);
   let ptr = dv.getUint32(eocd + 16, true);
+  if (count === 0xffff || ptr === 0xffffffff) {
+    if (eocd >= 20 && dv.getUint32(eocd - 20, true) === 0x07064b50) {
+      const z64 = Number(dv.getBigUint64(eocd - 16, true));
+      if (z64 + 56 <= u8.length && dv.getUint32(z64, true) === 0x06064b50) {
+        count = Number(dv.getBigUint64(z64 + 32, true));
+        ptr = Number(dv.getBigUint64(z64 + 48, true));
+      }
+    }
+  }
   const files = new Map();
   const dec = new TextDecoder();
   for (let n = 0; n < count; n++) {
-    if (dv.getUint32(ptr, true) !== 0x02014b50) break;
+    if (ptr + 46 > u8.length || dv.getUint32(ptr, true) !== 0x02014b50) break;
     const method = dv.getUint16(ptr + 10, true);
-    const csize = dv.getUint32(ptr + 20, true);
+    let csize = dv.getUint32(ptr + 20, true);
     const nameLen = dv.getUint16(ptr + 28, true);
     const extraLen = dv.getUint16(ptr + 30, true);
     const commLen = dv.getUint16(ptr + 32, true);
-    const lho = dv.getUint32(ptr + 42, true);
+    let lho = dv.getUint32(ptr + 42, true);
     const name = dec.decode(u8.subarray(ptr + 46, ptr + 46 + nameLen));
-    if (!name.endsWith("/")) {
+    if ((csize === 0xffffffff || lho === 0xffffffff) && extraLen > 0) {
+      let ep = ptr + 46 + nameLen;
+      const eEnd = ep + extraLen;
+      while (ep + 4 <= eEnd) {
+        const eid = dv.getUint16(ep, true);
+        const esz = dv.getUint16(ep + 2, true);
+        if (eid === 0x0001) {
+          let dp = ep + 4;
+          if (dv.getUint32(ptr + 24, true) === 0xffffffff) dp += 8;
+          if (csize === 0xffffffff) {
+            csize = Number(dv.getBigUint64(dp, true));
+            dp += 8;
+          }
+          if (lho === 0xffffffff) lho = Number(dv.getBigUint64(dp, true));
+          break;
+        }
+        ep += 4 + esz;
+      }
+    }
+    if (!name.endsWith("/") && lho + 30 <= u8.length) {
       const lNameLen = dv.getUint16(lho + 26, true);
       const lExtraLen = dv.getUint16(lho + 28, true);
       const start = lho + 30 + lNameLen + lExtraLen;
-      files.set(name, { method, data: u8.subarray(start, start + csize) });
+      if (start + csize <= u8.length)
+        files.set(name, { method, data: u8.subarray(start, start + csize) });
     }
     ptr += 46 + nameLen + extraLen + commLen;
   }
   return files;
+}
+
+function scanLocalHeaders(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const dec = new TextDecoder();
+  const files = new Map();
+  let i = 0;
+  while (i + 30 <= u8.length) {
+    if (dv.getUint32(i, true) !== 0x04034b50) {
+      i++;
+      continue;
+    }
+    const method = dv.getUint16(i + 8, true);
+    const csize = dv.getUint32(i + 18, true);
+    const nameLen = dv.getUint16(i + 26, true);
+    const extraLen = dv.getUint16(i + 28, true);
+    const start = i + 30 + nameLen + extraLen;
+    if (start + csize > u8.length) break;
+    const name = dec.decode(u8.subarray(i + 30, i + 30 + nameLen));
+    if (!name.endsWith("/") && csize > 0 && csize !== 0xffffffff)
+      files.set(name, { method, data: u8.subarray(start, start + csize) });
+    i = start + csize;
+  }
+  return files;
+}
+
+function parseJsonLoose(raw) {
+  try {
+    return [JSON.parse(raw)];
+  } catch {}
+  const vals = [];
+  let i = 0;
+  while (i < raw.length) {
+    if (raw[i] !== "{" && raw[i] !== "[") {
+      i++;
+      continue;
+    }
+    const open = raw[i];
+    const close = open === "{" ? "}" : "]";
+    let depth = 0;
+    let inStr = false;
+    let esc = false;
+    let j = i;
+    for (; j < raw.length; j++) {
+      const ch = raw[j];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === "\\") esc = true;
+        else if (ch === '"') inStr = false;
+      } else if (ch === '"') inStr = true;
+      else if (ch === open) depth++;
+      else if (ch === close && --depth === 0) {
+        j++;
+        break;
+      }
+    }
+    if (depth !== 0) break;
+    try {
+      vals.push(JSON.parse(raw.slice(i, j)));
+    } catch {}
+    i = j;
+  }
+  return vals;
 }
 
 async function inflateRemEntry(data) {
@@ -2470,23 +2580,39 @@ async function inflateRemEntry(data) {
 async function readRemFile(buffer) {
   const u8 = new Uint8Array(buffer);
   const dec = new TextDecoder();
-  let entries = [];
+  const entries = [];
+  const pushJson = (name, data) => {
+    const vals = parseJsonLoose(dec.decode(data));
+    if (vals.length > 1) entries.push({ name, json: vals });
+    else entries.push(...vals.map((json) => ({ name, json })));
+  };
   if (u8[0] === 0x50 && u8[1] === 0x4b) {
-    const files = unzipBuffer(u8);
-    const names = [...files.keys()].sort((a, b) => {
-      const ar = /rem\.json$/i.test(a) ? 0 : 1;
-      const br = /rem\.json$/i.test(b) ? 0 : 1;
-      return ar - br || a.length - b.length;
-    });
-    for (const name of names) {
-      if (!/\.json$/i.test(name)) continue;
-      const f = files.get(name);
-      const data = f.method === 8 ? await inflateRemEntry(f.data) : f.data;
-      entries.push({ name, json: JSON.parse(dec.decode(data)) });
-      if (/rem\.json$/i.test(name)) break;
-    }
+    const readZip = async (fm) => {
+      const names = [...fm.keys()].sort((a, b) => {
+        const ar = /rem\.json$/i.test(a) ? 0 : 1;
+        const br = /rem\.json$/i.test(b) ? 0 : 1;
+        return ar - br || a.length - b.length;
+      });
+      for (const name of names) {
+        if (!/\.json$/i.test(name)) continue;
+        const f = fm.get(name);
+        try {
+          const data = f.method === 8 ? await inflateRemEntry(f.data) : f.data;
+          pushJson(name, data);
+        } catch {}
+        if (/rem\.json$/i.test(name) && entries.length) break;
+      }
+    };
+    let files = new Map();
+    try {
+      files = unzipBuffer(u8);
+    } catch {}
+    await readZip(files);
+    if (!entries.length) await readZip(scanLocalHeaders(u8));
+    if (!entries.length)
+      throw new Error("Couldn't find any JSON data in this .rem archive.");
   } else {
-    entries.push({ name: "rem.json", json: JSON.parse(dec.decode(u8)) });
+    pushJson("rem.json", u8);
   }
   for (const { json } of entries) {
     const { text, docName } = remJsonToText(json);
@@ -2551,6 +2677,9 @@ function importDialog() {
         <label for="f-file">Import from file (.rem, .md, .txt, .csv, .tsv)</label>
         <input type="file" id="f-file" accept=".rem,.md,.markdown,.txt,.csv,.tsv,text/plain" />
       </div>
+      <div class="field invalid" id="imp-file-err" hidden>
+        <div class="error"></div>
+      </div>
       <div class="field">
         <label for="f-text">…or paste exported text</label>
         <textarea id="f-text" rows="7" placeholder="- Question >> Answer\n- What is a multi-line card? >>\n  - Its indented bullets are the answer\n- Cloze: the {{mitochondria}} makes ATP"></textarea>
@@ -2582,25 +2711,36 @@ function importDialog() {
   $("#f-target", modalForm).addEventListener("change", (e) => {
     $("#f-newpage-field", modalForm).hidden = e.target.value !== "new";
   });
+  const fileErr = $("#imp-file-err", modalForm);
   $("#f-file", modalForm).addEventListener("change", async (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    const textArea = $("#f-text", modalForm);
     const nameInput = $("#f-name", modalForm);
+    const prevText = textArea.value;
+    const prevName = nameInput.value;
+    fileErr.hidden = true;
+    textArea.value = "";
     try {
       if (/\.rem$/i.test(file.name)) {
         const { text, docName } = await readRemFile(await file.arrayBuffer());
-        $("#f-text", modalForm).value = text;
+        textArea.value = text;
         if (docName) nameInput.value = docName;
-        else if (!nameInput.value.trim())
+        else if (!prevName.trim())
           nameInput.value = file.name.replace(/\.[^.]+$/, "");
       } else {
         const txt = await file.text();
-        $("#f-text", modalForm).value = txt;
-        if (!nameInput.value.trim())
+        textArea.value = txt;
+        if (!prevName.trim())
           nameInput.value = file.name.replace(/\.[^.]+$/, "");
       }
     } catch (err) {
-      toast(err && err.message ? err.message : "Could not read this file");
+      textArea.value = prevText;
+      nameInput.value = prevName;
+      const msg = err && err.message ? err.message : "Could not read this file";
+      fileErr.firstElementChild.textContent = msg;
+      fileErr.hidden = false;
+      toast(msg);
     }
     updateImportPreview();
   });
