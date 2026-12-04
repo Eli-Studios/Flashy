@@ -123,6 +123,7 @@ function defaults() {
   return {
     theme: "dark",
     typeAnswer: false,
+    remBothWays: true,
     nodes: [],
     cards: [],
     exams: [],
@@ -2450,7 +2451,7 @@ function remNodeName(rem, byId) {
   return stripInlineMd(remRemText(rem, byId)) || "(Untitled)";
 }
 
-function remExtractCards(rem, byId, out) {
+function remExtractCards(rem, byId, out, opts = {}) {
   const tia = remWantsTyped(rem, byId);
   const push = (card) => {
     if (!card.front || (card.type !== "cloze" && !card.back)) return;
@@ -2463,6 +2464,7 @@ function remExtractCards(rem, byId, out) {
     clozeParts(front).forEach((part, i) =>
       push({ type: "cloze", front, back: part, clozeIndex: i })
     );
+    if (back) push({ type: "basic", front, back });
     return;
   }
 
@@ -2493,11 +2495,25 @@ function remExtractCards(rem, byId, out) {
     return;
   }
 
+  if (kind === "basic" && !back && rem.type !== 1 && rem.type !== 2 && kids.length) {
+    const lines = kids
+      .filter((k) => k.type !== 2)
+      .map((k) => remRemText(k, byId).trim())
+      .filter(Boolean);
+    if (lines.length) {
+      push({ type: "basic", front, back: lines.join("\n") });
+      return;
+    }
+  }
+
   if (rem.type === 2) {
     const parent = byId.get(remParentId(rem));
     if (parent && parent.type === 1) {
       const pf = remRemText(parent, byId).trim();
-      push({ type: "basic", front: pf, back: [front, back].filter(Boolean).join("\n") });
+      const cardBack = [front, back].filter(Boolean).join("\n");
+      push({ type: "basic", front: pf, back: cardBack, twoWay: true });
+      if (opts.bothWays)
+        push({ type: "basic", front: cardBack, back: pf, twoWay: true });
       return;
     }
   }
@@ -2563,14 +2579,14 @@ function remJsonToText(json) {
 
 /* ---------- .rem structure import (RemNote docs/folders -> Flashy nodes) ---------- */
 
-function remJsonToStructure(json) {
+function remJsonToStructure(json, opts = {}) {
   const byId = new Map();
   const rems = collectRemNodes(json, byId, null, []);
   const cardsOf = new Map();
   for (const rem of rems) {
     if (rem.isDeleted) continue;
     const cards = [];
-    remExtractCards(rem, byId, cards);
+    remExtractCards(rem, byId, cards, opts);
     if (cards.length) cardsOf.set(rem._id, cards);
   }
 
@@ -2802,7 +2818,7 @@ async function inflateRemEntry(data) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-async function readRemFile(buffer) {
+async function readRemFile(buffer, opts = {}) {
   const u8 = new Uint8Array(buffer);
   const dec = new TextDecoder();
   const entries = [];
@@ -2849,7 +2865,7 @@ async function readRemFile(buffer) {
   let best = null;
   for (const { json } of entries) {
     try {
-      const st = remJsonToStructure(json);
+      const st = remJsonToStructure(json, opts);
       if (!best || st.totals.cards > best.totals.cards) best = st;
     } catch {}
   }
@@ -2871,6 +2887,7 @@ const IMPORT_MODE_LABELS = {
 };
 
 let impRemStructure = null;
+let impRemBuffer = null;
 
 function renderRemStructurePreview(box, btn) {
   const st = impRemStructure;
@@ -2916,6 +2933,8 @@ function updateImportPreview() {
   err.hidden = true;
   const targetField = $("#f-target-field", modalForm);
   if (targetField) targetField.hidden = !!impRemStructure;
+  const bwField = $("#f-bothways-field", modalForm);
+  if (bwField) bwField.hidden = !impRemStructure;
   if (impRemStructure) {
     $("#f-newpage-field", modalForm).hidden = true;
     renderRemStructurePreview(box, btn);
@@ -2952,6 +2971,7 @@ function updateImportPreview() {
 
 function importDialog() {
   impRemStructure = null;
+  impRemBuffer = null;
   const pages = state.nodes
     .filter((n) => n.type === "page")
     .sort((a, b) => pathLabel(a.id).localeCompare(pathLabel(b.id)));
@@ -2984,6 +3004,12 @@ function importDialog() {
         <label for="f-name">New page name</label>
         <input id="f-name" placeholder="Imported cards" autocomplete="off" />
       </div>
+      <div class="field" id="f-bothways-field" hidden>
+        <label class="check-row" for="f-bothways">
+          <input type="checkbox" id="f-bothways" />
+          <span>Concept cards in both directions (like RemNote counts them)</span>
+        </label>
+      </div>
       <div class="import-preview" id="imp-preview"></div>
       <div class="field invalid" id="imp-err" hidden>
         <div class="error">No cards were detected in this text.</div>
@@ -2999,6 +3025,26 @@ function importDialog() {
   $("#f-target", modalForm).addEventListener("change", (e) => {
     $("#f-newpage-field", modalForm).hidden = e.target.value !== "new";
   });
+  const bothWaysBox = $("#f-bothways", modalForm);
+  bothWaysBox.checked = state.remBothWays !== false;
+  bothWaysBox.addEventListener("change", async (e) => {
+    state.remBothWays = e.target.checked;
+    save();
+    if (impRemBuffer) {
+      try {
+        const { structure } = await readRemFile(impRemBuffer, {
+          bothWays: e.target.checked,
+        });
+        impRemStructure =
+          structure && (structure.totals.pages || structure.totals.cards)
+            ? structure
+            : null;
+      } catch {
+        impRemStructure = null;
+      }
+      updateImportPreview();
+    }
+  });
   const fileErr = $("#imp-file-err", modalForm);
   $("#f-file", modalForm).addEventListener("change", async (e) => {
     const file = e.target.files[0];
@@ -3011,9 +3057,11 @@ function importDialog() {
     textArea.value = "";
     try {
       if (/\.rem$/i.test(file.name)) {
-        const { text, docName, structure } = await readRemFile(
-          await file.arrayBuffer()
-        );
+        const buf = await file.arrayBuffer();
+        const { text, docName, structure } = await readRemFile(buf, {
+          bothWays: state.remBothWays !== false,
+        });
+        impRemBuffer = buf;
         textArea.value = text;
         impRemStructure =
           structure && (structure.totals.pages || structure.totals.cards)
@@ -3024,6 +3072,7 @@ function importDialog() {
           nameInput.value = file.name.replace(/\.[^.]+$/, "");
       } else {
         impRemStructure = null;
+        impRemBuffer = null;
         const txt = await file.text();
         textArea.value = txt;
         if (!prevName.trim())
@@ -3031,6 +3080,7 @@ function importDialog() {
       }
     } catch (err) {
       impRemStructure = null;
+      impRemBuffer = null;
       textArea.value = prevText;
       nameInput.value = prevName;
       const msg = err && err.message ? err.message : "Could not read this file";
