@@ -223,6 +223,19 @@ textarea { resize: vertical; min-height: 5.5rem; }
   white-space: nowrap;
 }
 
+.tree-row .folder-icon {
+  width: 1.05em;
+  height: 1.05em;
+  vertical-align: -0.15em;
+  flex: none;
+}
+
+.icon-btn svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
 .tree-row .twist {
   display: inline-flex;
   align-items: center;

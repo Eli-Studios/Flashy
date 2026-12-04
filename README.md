@@ -18,6 +18,7 @@ Everything (library, cards, exams, scheduling, theme) is stored in your browser'
 - **Wiki-style library** — no rigid decks: organize cards like a wiki with **folders and pages**.
   - Folders can contain pages *and* subfolders, nested as deep as you like.
   - The sidebar shows the whole tree with collapsible folders, due-count badges, and 📅 markers on anything with an exam; the “Library” title opens a full **Library page** where new folders and pages are created.
+  - **Colored folders & bulk expand/collapse** — folder icons get a stable RemNote-style auto color derived from each folder's identity, and both the sidebar and the Library page have **Expand all** / **Collapse all** buttons (chevron buttons in the sidebar header, text buttons in the Library header).
   - **Drag & drop** — rearrange by dragging pages or folders in the sidebar tree or on the Library page: drop them on the **middle of a folder** to nest inside it, on a row’s **top or bottom edge** (or anywhere on a page row) to **reorder** above/below that row, and on empty space to move back to the top level (folders can’t be moved into themselves).
   - Every folder and page opens with a breadcrumb trail (`Home / Folder / Sub / Page`) for one-click navigation.
   - Studying a folder reviews **all** cards in every page inside it; studying a page reviews just that page. Due counts always reflect the whole subtree.

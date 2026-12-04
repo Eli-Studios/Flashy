@@ -528,6 +528,28 @@ function render() {
   renderedView = { ...view };
 }
 
+/* RemNote-like stable auto color for folder icons */
+function folderHue(id) {
+  let h = 0;
+  const s = String(id ?? "");
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h % 360;
+}
+
+function folderIconHtml(node) {
+  const hue = folderHue(node.id);
+  return `<svg class="folder-icon" viewBox="0 0 24 24" aria-hidden="true"
+      style="color:hsl(${hue} 62% 55%)">
+    <path fill="currentColor" d="M3 6a2 2 0 0 1 2-2h4.4l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/>
+  </svg>`;
+}
+
+function setAllFolders(collapsed) {
+  for (const n of state.nodes) if (n.type === "folder") n.collapsed = collapsed;
+  save();
+  render();
+}
+
 /* Shared tree renderer for the sidebar and the Library page */
 function buildTree(container, opts = {}) {
   container.innerHTML = "";
@@ -552,7 +574,7 @@ function buildTree(container, opts = {}) {
               : ""
           }
         </span>
-        <span class="name">${isFolder ? "📁" : "📄"} ${esc(node.name)}${
+        <span class="name">${isFolder ? folderIconHtml(node) : "📄"} ${esc(node.name)}${
         nodeHasExam(node.id) ? " 📅" : ""
       }</span>
         <span class="badge ${n ? "" : "zero"}">${n}</span>`;
@@ -760,6 +782,8 @@ function renderLibrary(main) {
   } card${state.cards.length === 1 ? "" : "s"} · drag rows to organize</p>
         </div>
         <div class="actions">
+          <button class="btn btn-ghost" id="btn-lib-expand" title="Expand all folders">Expand all</button>
+          <button class="btn btn-ghost" id="btn-lib-collapse" title="Collapse all folders">Collapse all</button>
           <button class="btn btn-ghost" id="btn-import">⬆️ Import</button>
           <button class="btn btn-ghost" id="btn-add-folder">📁 Folder</button>
           <button class="btn btn-ghost" id="btn-add-page">📄 Page</button>
@@ -777,6 +801,8 @@ function renderLibrary(main) {
   const tree = $("#lib-tree", main);
   buildTree(tree, { dnd: true });
   attachRootDrop(tree);
+  $("#btn-lib-expand", main).onclick = () => setAllFolders(false);
+  $("#btn-lib-collapse", main).onclick = () => setAllFolders(true);
   $("#btn-add-folder", main).onclick = () => newNodeDialog("folder");
   $("#btn-add-page", main).onclick = () => newNodeDialog("page");
   $("#btn-import", main).onclick = importDialog;
@@ -3382,6 +3408,8 @@ function toast(msg) {
 
 $("#btn-new-page").onclick = () => newNodeDialog("page");
 $("#btn-new-folder").onclick = () => newNodeDialog("folder");
+$("#btn-expand-all").onclick = () => setAllFolders(false);
+$("#btn-collapse-all").onclick = () => setAllFolders(true);
 $("#btn-library").onclick = () => {
   setView({ name: "library", nodeId: null });
   render();
