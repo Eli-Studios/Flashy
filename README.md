@@ -21,6 +21,7 @@ Everything (library, cards, exams, scheduling, theme) is stored in your browser'
   - **Drag & drop** — rearrange by dragging pages or folders in the sidebar tree or on the Library page: drop them on the **middle of a folder** to nest inside it, on a row’s **top or bottom edge** (or anywhere on a page row) to **reorder** above/below that row, and on empty space to move back to the top level (folders can’t be moved into themselves).
   - Every folder and page opens with a breadcrumb trail (`Home / Folder / Sub / Page`) for one-click navigation.
   - Studying a folder reviews **all** cards in every page inside it; studying a page reviews just that page. Due counts always reflect the whole subtree.
+- **Import from RemNote** — the Library page's **⬆️ Import** button accepts RemNote exports: paste text or load a `.md`/`.txt`/`.csv` file. It understands RemNote's card syntax — `Q >> A`, `Q == A`, `Q → A`, multi-line fronts ending in `>>` (indented bullets become the answer), `{{cloze}}` deletions with `{({hints})}`, `>>1.` list answers, `>>A)` multiple choice (bolded option = correct), `::` concept cards, and skips disabled cards — plus plain indented Q&A, line pairs, and CSV/TSV. A live preview shows what will be created, you pick an existing page or a new one, and duplicates are skipped automatically.
 - **Two card types**
   - *Basic* — front / back.
   - *Cloze* — wrap text in `{{double braces}}`; one card is generated per cloze, e.g. `The capital of France is {{Paris}}`.

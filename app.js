@@ -382,11 +382,6 @@ function moveNode(id, parentId) {
   node.order = siblings.length ? Math.max(...siblings.map((n) => n.order ?? 0)) + 1 : 0;
   save();
   render();
-  toast(
-    parentId
-      ? `Moved "${node.name}" into "${target.name}"`
-      : `Moved "${node.name}" to the top level`
-  );
 }
 
 /* Drag & drop: place a node directly above or below another node (same level) */
@@ -419,11 +414,6 @@ function moveNodeRelative(id, targetId, position) {
         : target.order + 1;
   save();
   render();
-  toast(
-    position === "before"
-      ? `Moved "${node.name}" above "${target.name}"`
-      : `Moved "${node.name}" below "${target.name}"`
-  );
 }
 
 /* Dropping on this element's own empty space moves the node to the top level */
@@ -767,6 +757,7 @@ function renderLibrary(main) {
   } card${state.cards.length === 1 ? "" : "s"} · drag rows to organize</p>
         </div>
         <div class="actions">
+          <button class="btn btn-ghost" id="btn-import">⬆️ Import</button>
           <button class="btn btn-ghost" id="btn-add-folder">📁 Folder</button>
           <button class="btn btn-ghost" id="btn-add-page">📄 Page</button>
         </div>
@@ -785,6 +776,7 @@ function renderLibrary(main) {
   attachRootDrop(tree);
   $("#btn-add-folder", main).onclick = () => newNodeDialog("folder");
   $("#btn-add-page", main).onclick = () => newNodeDialog("page");
+  $("#btn-import", main).onclick = importDialog;
 }
 
 /* ---------- Node view (folders & pages) ---------- */
@@ -1613,6 +1605,7 @@ modalForm.addEventListener("submit", (e) => {
   else if (action === "rename-node") submitRenameNode();
   else if (action === "card") submitCard();
   else if (action === "exam") submitExam();
+  else if (action === "import") submitImport();
 });
 
 modal.addEventListener("click", (e) => {
@@ -1993,7 +1986,451 @@ function deleteExamDialog(exam) {
   };
 }
 
-/* ---------- Toast ---------- */
+/* ---------- Import (RemNote exports & friends) ---------- */
+
+const IMPORT_HINT_RE = /\s*\{\(\{([^}]*)\}\)\}/g;
+
+function cleanImportText(t) {
+  return String(t ?? "")
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/^---\n[\s\S]*?\n---\n/, "");
+}
+
+function stripImportHints(t) {
+  return t.replace(IMPORT_HINT_RE, "");
+}
+
+function stripInlineMd(t) {
+  return t
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/#\[\[[^\]]+\]\]/g, "")
+    .replace(/\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/(^|\s)#[^\s#]+/g, "$1")
+    .replace(/^#{1,6}\s+/, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/~~([^~]+)~~/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
+
+function parseOutlineLines(text) {
+  const lines = text
+    .split("\n")
+    .map((l) => l.replace(/^(\t+)/, (t) => "    ".repeat(t.length)));
+  const widths = new Set();
+  for (const l of lines) {
+    const w = l.match(/^ */)[0].length;
+    if (w) widths.add(w);
+  }
+  const unit = widths.size ? Math.min(...widths) : 0;
+  const root = { text: "", children: [] };
+  const stack = [{ depth: -1, node: root }];
+  for (const l of lines) {
+    if (!l.trim()) continue;
+    const indent = l.match(/^ */)[0].length;
+    const depth = unit ? Math.max(0, Math.round(indent / unit)) : 0;
+    const body = l
+      .slice(indent)
+      .replace(/^[-*+•]\s+/, "")
+      .replace(/^\d+[.)]\s+/, "");
+    const node = { text: body, children: [] };
+    while (stack.length > 1 && stack[stack.length - 1].depth >= depth) stack.pop();
+    stack[stack.length - 1].node.children.push(node);
+    stack.push({ depth, node });
+  }
+  return root;
+}
+
+function subtreeText(node) {
+  const lines = [];
+  const walk = (n, d) => {
+    for (const c of n.children) {
+      lines.push("  ".repeat(d) + stripInlineMd(stripImportHints(c.text)));
+      walk(c, d + 1);
+    }
+  };
+  walk(node, 0);
+  return lines.join("\n").trim();
+}
+
+const IMPORT_SEPS = [
+  { m: "→" },
+  { m: "->", spaced: true },
+  { m: ">>" },
+  { m: "<<" },
+  { m: "<>" },
+  { m: "==" },
+  { m: ":>" },
+  { m: "::" },
+  { m: ";;" },
+  { m: ";<" },
+  { m: ">-", skip: true },
+  { m: ":-", skip: true },
+  { m: ";-", skip: true },
+];
+
+function findImportSep(T) {
+  let best = null;
+  for (const s of IMPORT_SEPS) {
+    let i = -1;
+    if (s.spaced) {
+      const m = T.match(/\s->\s/);
+      if (m) i = m.index + 1;
+    } else {
+      i = T.indexOf(s.m);
+    }
+    if (i !== -1 && (!best || i < best.i)) best = { i, m: s.m, skip: s.skip };
+  }
+  return best;
+}
+
+function pushImportClozes(T, out) {
+  clozeParts(T).forEach((part, i) =>
+    out.push({ type: "cloze", front: T, back: part, clozeIndex: i })
+  );
+}
+
+function emitRemNoteNode(node, out) {
+  const T = stripInlineMd(stripImportHints(node.text));
+  const kids = node.children;
+
+  if (!T) {
+    for (const c of kids) emitRemNoteNode(c, out);
+    return;
+  }
+
+  if (clozeParts(T).length) {
+    pushImportClozes(T, out);
+    return;
+  }
+
+  const lm = kids.length
+    ? T.match(/^(.*?)\s*(>>|<<|<>)(1\.|A\))\s*$/)
+    : null;
+  if (lm && lm[1].trim()) {
+    const front = lm[1].trim();
+    const items = kids
+      .map((k) => stripInlineMd(stripImportHints(k.text)).trim())
+      .filter(Boolean);
+    if (lm[3] === "1.") {
+      const back = items.map((s, i) => `${i + 1}. ${s}`).join("\n");
+      if (back) out.push({ type: "basic", front, back });
+    } else {
+      const raws = kids.map((k) => stripImportHints(k.text));
+      let ci = raws.findIndex((r) => r.includes("**"));
+      if (ci === -1) ci = 0;
+      const back = items.map((s, i) => (i === ci ? `✓ ${s}` : s)).join("\n");
+      if (back) out.push({ type: "basic", front, back });
+    }
+    return;
+  }
+
+  const me = kids.length ? T.match(/^(.*?)\s*(>>>|<<<|>>=|<<=|>>|<<)\s*$/) : null;
+  if (me && me[1].trim()) {
+    const back = subtreeText(node);
+    if (back) out.push({ type: "basic", front: me[1].trim(), back });
+    return;
+  }
+
+  const sep = findImportSep(T);
+  if (sep) {
+    if (sep.skip) {
+      for (const c of kids) emitRemNoteNode(c, out);
+      return;
+    }
+    const front = T.slice(0, sep.i).trim();
+    const right = T.slice(sep.i + sep.m.length).trim();
+    const extra = subtreeText(node);
+    const back = [right, extra].filter(Boolean).join("\n");
+    if (front && back) out.push({ type: "basic", front, back });
+    return;
+  }
+
+  for (const c of kids) emitRemNoteNode(c, out);
+}
+
+function extractSimpleCards(root, out) {
+  const walk = (n) => {
+    for (const c of n.children) {
+      const T = stripInlineMd(stripImportHints(c.text));
+      if (!T || /^#{1,6}\s/.test(T)) {
+        walk(c);
+        continue;
+      }
+      if (clozeParts(T).length) {
+        pushImportClozes(T, out);
+        continue;
+      }
+      const back = subtreeText(c);
+      if (back) out.push({ type: "basic", front: T, back });
+    }
+  };
+  walk(root);
+}
+
+function extractPairCards(text, out) {
+  const lines = text
+    .split("\n")
+    .map((l) => stripInlineMd(stripImportHints(l.trim())))
+    .filter(Boolean);
+  for (let i = 0; i + 1 < lines.length; i += 2) {
+    if (clozeParts(lines[i]).length) pushImportClozes(lines[i], out);
+    else out.push({ type: "basic", front: lines[i], back: lines[i + 1] });
+  }
+}
+
+function parseCsvLine(line, delim) {
+  const out = [];
+  let cur = "";
+  let inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQ) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else inQ = false;
+      } else cur += ch;
+    } else if (ch === '"') inQ = true;
+    else if (ch === delim) {
+      out.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+function extractCsvCards(text, out) {
+  const lines = text.split("\n").filter((l) => l.trim());
+  if (!lines.length) return;
+  const commas = (lines[0].match(/,/g) || []).length;
+  const tabs = (lines[0].match(/\t/g) || []).length;
+  const delim = tabs > commas ? "\t" : ",";
+  let start = 0;
+  const first = parseCsvLine(lines[0], delim).map((s) => s.trim().toLowerCase());
+  if (first.some((f) => /^(front|back|question|answer)$/.test(f))) start = 1;
+  for (let i = start; i < lines.length; i++) {
+    const f = parseCsvLine(lines[i], delim).map((s) => stripInlineMd(s.trim()));
+    const front = f[0] || "";
+    const back = f.slice(1).join(delim === "\t" ? "\n" : ", ").trim();
+    if (clozeParts(front).length) pushImportClozes(front, out);
+    else if (front && back) out.push({ type: "basic", front, back });
+  }
+}
+
+function detectImportFormat(text) {
+  const t = cleanImportText(text);
+  const rawLines = t.split("\n");
+  const lines = rawLines.map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return "empty";
+  const hasMarker =
+    /(>>>|<<<|>>=|<<=|>>1\.|>>A\)|<<1\.|<<A\)|>>|<<|<>|>-|→|==|::|:>|;;|;<|\{\{|\s->\s)/.test(
+      t
+    );
+  if (hasMarker) return "remnote";
+  const nonEmpty = rawLines.filter((l) => l.trim());
+  const counts = nonEmpty.map(
+    (l) =>
+      (l.replace(/"[^"]*"/g, "").match(/,/g) || []).length +
+      (l.match(/\t/g) || []).length
+  );
+  if (nonEmpty.length >= 2 && counts.every((c) => c >= 1) && new Set(counts).size === 1)
+    return "csv";
+  if (rawLines.some((l) => /^[ \t]+\S/.test(l))) return "simple";
+  return "pairs";
+}
+
+function parseImportText(text, format = "auto") {
+  const t = cleanImportText(text);
+  const fmt = format === "auto" ? detectImportFormat(t) : format;
+  const out = [];
+  if (fmt === "remnote" || fmt === "simple") {
+    const root = parseOutlineLines(t);
+    if (fmt === "remnote") {
+      for (const c of root.children) emitRemNoteNode(c, out);
+    } else {
+      extractSimpleCards(root, out);
+      if (!out.length) extractPairCards(t, out);
+    }
+  } else if (fmt === "csv") {
+    extractCsvCards(t, out);
+  } else if (fmt === "pairs") {
+    extractPairCards(t, out);
+  }
+  return { mode: fmt, cards: out.filter((c) => c.front && (c.type === "cloze" || c.back)) };
+}
+
+const IMPORT_MODE_LABELS = {
+  remnote: "RemNote text",
+  simple: "Indented Q&A",
+  csv: "CSV / TSV",
+  pairs: "Line pairs",
+  empty: "Empty",
+};
+
+function updateImportPreview() {
+  const box = $("#imp-preview", modalForm);
+  const err = $("#imp-err", modalForm);
+  const btn = $("#btn-do-import", modalForm);
+  err.hidden = true;
+  const text = $("#f-text", modalForm).value;
+  if (!text.trim()) {
+    box.innerHTML = `<div class="imp-empty">Paste text or choose a file to see a preview.</div>`;
+    btn.textContent = "Import";
+    return;
+  }
+  const { mode, cards } = parseImportText(text, "auto");
+  const clozes = cards.filter((c) => c.type === "cloze").length;
+  const basics = cards.length - clozes;
+  const rows = cards
+    .slice(0, 4)
+    .map((c) => {
+      const raw = c.type === "cloze" ? `{{${c.back}}}` : c.back.replace(/\n/g, " ⏎ ");
+      const back = raw.length > 70 ? `${raw.slice(0, 70)}…` : raw;
+      return `<div class="imp-row"><span class="imp-front">${esc(c.front)}</span><span class="imp-sep">→</span><span class="imp-back">${esc(back)}</span></div>`;
+    })
+    .join("");
+  box.innerHTML = `
+    <div class="imp-meta">${IMPORT_MODE_LABELS[mode] || mode} · <strong>${cards.length}</strong> card${
+    cards.length === 1 ? "" : "s"
+  } detected${cards.length ? ` (${basics} basic · ${clozes} cloze)` : ""}</div>
+    ${rows}
+    ${cards.length > 4 ? `<div class="imp-more">+ ${cards.length - 4} more…</div>` : ""}
+    ${!cards.length ? `<div class="imp-empty">No cards detected — check the text format.</div>` : ""}`;
+  btn.textContent = cards.length
+    ? `Import ${cards.length} card${cards.length === 1 ? "" : "s"}`
+    : "Import";
+}
+
+function importDialog() {
+  const pages = state.nodes
+    .filter((n) => n.type === "page")
+    .sort((a, b) => pathLabel(a.id).localeCompare(pathLabel(b.id)));
+  const opts = pages
+    .map((p) => `<option value="${p.id}">${esc(pathLabel(p.id))}</option>`)
+    .join("");
+  openModal(`
+    <div class="modal-inner">
+      <h2>Import cards</h2>
+      <div class="field">
+        <label for="f-file">Import from file (.md, .txt, .csv, .tsv)</label>
+        <input type="file" id="f-file" accept=".md,.markdown,.txt,.csv,.tsv,text/plain" />
+      </div>
+      <div class="field">
+        <label for="f-text">…or paste exported text</label>
+        <textarea id="f-text" rows="7" placeholder="- Question >> Answer\n- What is a multi-line card? >>\n  - Its indented bullets are the answer\n- Cloze: the {{mitochondria}} makes ATP"></textarea>
+        <div class="hint">Understands RemNote exports: <code>Q &gt;&gt; A</code>, <code>Q == A</code>, <code>Q → A</code>, multi-line fronts ending in <code>&gt;&gt;</code>, <code>{{cloze}}</code> with <code>{({hints})}</code>, <code>&gt;&gt;1.</code> lists, <code>&gt;&gt;A)</code> choices, <code>::</code> concepts — plus CSV and plain indented Q&amp;A.</div>
+      </div>
+      <div class="field">
+        <label for="f-target">Import into</label>
+        <select id="f-target">
+          <option value="new">➕ New page…</option>
+          ${opts}
+        </select>
+      </div>
+      <div class="field" id="f-newpage-field">
+        <label for="f-name">New page name</label>
+        <input id="f-name" placeholder="Imported cards" autocomplete="off" />
+      </div>
+      <div class="import-preview" id="imp-preview"></div>
+      <div class="field invalid" id="imp-err" hidden>
+        <div class="error">No cards were detected in this text.</div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="btn-do-import">Import</button>
+      </div>
+    </div>`);
+  modalForm.dataset.action = "import";
+  $("#btn-cancel", modalForm).onclick = () => modal.close();
+  $("#f-text", modalForm).addEventListener("input", updateImportPreview);
+  $("#f-target", modalForm).addEventListener("change", (e) => {
+    $("#f-newpage-field", modalForm).hidden = e.target.value !== "new";
+  });
+  $("#f-file", modalForm).addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    file.text().then((txt) => {
+      $("#f-text", modalForm).value = txt;
+      const nameInput = $("#f-name", modalForm);
+      if (!nameInput.value.trim()) nameInput.value = file.name.replace(/\.[^.]+$/, "");
+      updateImportPreview();
+    });
+  });
+  updateImportPreview();
+}
+
+function submitImport() {
+  const { cards } = parseImportText($("#f-text", modalForm).value, "auto");
+  const err = $("#imp-err", modalForm);
+  if (!cards.length) {
+    err.hidden = false;
+    return;
+  }
+  const targetSel = $("#f-target", modalForm).value;
+  let pageId;
+  let pageName;
+  if (targetSel === "new") {
+    const name = $("#f-name", modalForm).value.trim() || "Imported cards";
+    const siblings = childNodes(null);
+    const order = siblings.length
+      ? Math.max(...siblings.map((n) => n.order ?? 0)) + 1
+      : 0;
+    const node = { id: uid(), parentId: null, type: "page", name, createdAt: Date.now(), order };
+    state.nodes.push(node);
+    pageId = node.id;
+    pageName = name;
+  } else {
+    pageId = targetSel;
+    pageName = getNode(pageId)?.name || "page";
+  }
+  const seen = new Set(
+    state.cards
+      .filter((c) => c.nodeId === pageId)
+      .map((c) => `${c.type}|${c.front}|${c.type === "cloze" ? c.clozeIndex : c.back}`)
+  );
+  let added = 0;
+  let dups = 0;
+  for (const c of cards) {
+    const base = {
+      id: uid(),
+      nodeId: pageId,
+      typeAnswer: undefined,
+      ease: 2.5,
+      interval: 0,
+      due: 0,
+      reps: 0,
+      lapses: 0,
+    };
+    const card =
+      c.type === "cloze"
+        ? { ...base, type: "cloze", front: c.front, back: c.back, clozeIndex: c.clozeIndex }
+        : { ...base, type: "basic", front: c.front, back: c.back, clozeIndex: 0 };
+    const k = `${card.type}|${card.front}|${card.type === "cloze" ? card.clozeIndex : card.back}`;
+    if (seen.has(k)) {
+      dups++;
+      continue;
+    }
+    seen.add(k);
+    state.cards.push(card);
+    added++;
+  }
+  save();
+  modal.close();
+  setView({ name: "node", nodeId: pageId });
+  render();
+  toast(
+    `Imported ${added} card${added === 1 ? "" : "s"} into "${pageName}"${
+      dups ? ` — ${dups} duplicate${dups === 1 ? "" : "s"} skipped` : ""
+    }`
+  );
+}
 
 let toastTimer = null;
 function toast(msg) {
