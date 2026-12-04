@@ -653,6 +653,7 @@ function renderHome(main) {
           }</p>
         </div>
         <div class="actions">
+          <button class="btn btn-ghost" id="btn-import">⬆️ Import</button>
           <button class="btn btn-ghost" id="btn-new-exam">📅 New exam</button>
           <button class="btn btn-primary" id="btn-study-all" ${
             allStudied || due + fresh ? "" : "disabled"
@@ -704,6 +705,7 @@ function renderHome(main) {
       render();
     };
   });
+  $("#btn-import", main).onclick = importDialog;
   $("#btn-new-exam", main).onclick = () => examDialog();
 
   const grid = $("#node-grid", main);
