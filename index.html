@@ -14,10 +14,12 @@
         <span class="logo-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24">
             <rect width="24" height="24" rx="6" fill="var(--accent)"/>
-            <path fill="#ffffff" opacity="0.16" d="M0 6a6 6 0 0 1 6-6h12a6 6 0 0 1 6 6v4H0Z"/>
-            <rect x="4.6" y="6.2" width="9.2" height="12.6" rx="1.8" fill="var(--on-accent)" opacity="0.42" transform="rotate(-9 9.2 12.5)"/>
-            <rect x="9.6" y="5.6" width="10.2" height="13.4" rx="1.8" fill="var(--on-accent)"/>
-            <path fill="var(--accent)" d="M16.4 7l-4.4 5.9h2.8l-1.2 4.7 4.7-6.2h-2.9z"/>
+            <path fill="#ffffff" opacity="0.14" d="M0 6a6 6 0 0 1 6-6h12a6 6 0 0 1 6 6v4H0Z"/>
+            <rect x="3.2" y="3.6" width="10" height="13" rx="2" fill="var(--on-accent)" opacity="0.3"/>
+            <rect x="6.6" y="5.8" width="10" height="13" rx="2" fill="var(--on-accent)" opacity="0.55"/>
+            <rect x="10" y="8" width="10" height="13" rx="2" fill="var(--on-accent)"/>
+            <rect x="11.7" y="11.2" width="5.2" height="1.3" rx="0.65" fill="var(--accent)" opacity="0.8"/>
+            <rect x="11.7" y="13.8" width="3.4" height="1.3" rx="0.65" fill="var(--accent)" opacity="0.5"/>
           </svg>
         </span>
         <span class="logo-text">Flashy</span>
@@ -39,12 +41,15 @@
         <div class="section-header">
           <button class="section-title" id="btn-library" title="Open library">Library</button>
           <span class="section-actions">
+            <span class="btn-group">
             <button class="icon-btn" id="btn-expand-all" title="Expand all folders" aria-label="Expand all folders">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
             </button>
             <button class="icon-btn" id="btn-collapse-all" title="Collapse all folders" aria-label="Collapse all folders">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
             </button>
+            </span>
+            <span class="btn-group">
             <button class="icon-btn" id="btn-new-folder" title="New folder" aria-label="New folder">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path fill="#b8801a" d="M2.8 6.1a2.3 2.3 0 0 1 2.3-2.3h3.9c.62 0 1.21.25 1.65.68l1.32 1.32h6.83a2.3 2.3 0 0 1 2.3 2.3v10.5a2.3 2.3 0 0 1-2.3 2.3H5.1a2.3 2.3 0 0 1-2.3-2.3Z"/>
@@ -59,6 +64,7 @@
                 <rect fill="var(--page-fold)" opacity="0.35" x="7" y="14.2" width="5.6" height="1.4" rx="0.7"/>
               </svg>
             </button>
+            </span>
           </span>
         </div>
         <nav class="tree" id="node-list"></nav>

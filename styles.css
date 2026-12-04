@@ -205,7 +205,14 @@ textarea { resize: vertical; min-height: 5.5rem; }
 
 .tree { overflow-y: auto; }
 
-.section-actions { display: flex; gap: 0.25rem; }
+.section-actions { display: flex; align-items: center; gap: 0.55rem; }
+
+.btn-group { display: flex; gap: 0.1rem; }
+
+.btn-group + .btn-group {
+  padding-left: 0.55rem;
+  border-left: 1px solid var(--border);
+}
 
 .tree-row {
   display: flex;
