@@ -555,11 +555,44 @@ function folderColorFor(node) {
   return FOLDER_PALETTE[(base + idx) % FOLDER_PALETTE.length];
 }
 
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  const mix = (v) =>
+    Math.max(0, Math.min(255, Math.round(amt >= 0 ? v + (255 - v) * amt : v * (1 + amt))));
+  const r = mix((n >> 16) & 255);
+  const g = mix((n >> 8) & 255);
+  const b = mix(n & 255);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
+}
+
+let folderGradSeq = 0;
+
+/* 3D folder icon: dark back panel with tab, gradient front flap and a soft
+   glossy top edge. Sized in em so it scales with tree rows and headings. */
 function folderIconHtml(node, color) {
   const c = color || folderColorFor(node);
-  return `<svg class="folder-icon" viewBox="0 0 24 24" aria-hidden="true"
-      style="color:${c}">
-    <path fill="currentColor" d="M3 6a2 2 0 0 1 2-2h4.4l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/>
+  const gid = `folder-grad-${++folderGradSeq}`;
+  return `<svg class="folder-icon" viewBox="0 0 24 24" aria-hidden="true" style="color:${c}">
+    <defs>
+      <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="${shade(c, 0.38)}"/>
+        <stop offset="0.55" stop-color="${c}"/>
+        <stop offset="1" stop-color="${shade(c, -0.14)}"/>
+      </linearGradient>
+    </defs>
+    <path fill="${shade(c, -0.34)}" d="M2.5 5.2a2 2 0 0 1 2-2h4.6l2 2H19.5a2 2 0 0 1 2 2v14H2.5Z"/>
+    <rect fill="url(#${gid})" x="2.5" y="8.3" width="19" height="12.9" rx="2"/>
+    <path fill="${shade(c, 0.5)}" opacity="0.55" d="M2.5 10.3a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v0.3H2.5Z"/>
+  </svg>`;
+}
+
+/* Theme-aware page icon: sheet with a folded corner */
+function pageIconHtml() {
+  return `<svg class="page-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="var(--surface-hover)" stroke="var(--text-muted)" stroke-width="1.3"
+        stroke-linejoin="round"
+        d="M6 3h8l4 4v13a1.6 1.6 0 0 1-1.6 1.6H6A1.6 1.6 0 0 1 4.4 20V4.6A1.6 1.6 0 0 1 6 3Z"/>
+    <path fill="var(--text-muted)" opacity="0.55" d="M14 3v4h4Z"/>
   </svg>`;
 }
 
@@ -594,7 +627,7 @@ function buildTree(container, opts = {}) {
           }
         </span>
         <span class="name">${
-          isFolder ? folderIconHtml(node) : "📄"
+          isFolder ? folderIconHtml(node) : pageIconHtml()
         } ${esc(node.name)}${
         nodeHasExam(node.id) ? " 📅" : ""
       }</span>
@@ -954,7 +987,7 @@ function renderPage(main, page) {
       ${crumbsHtml(page)}
       <div class="view-header">
         <div>
-          <h1>📄 ${esc(page.name)}</h1>
+          <h1>${pageIconHtml()} ${esc(page.name)}</h1>
           <p class="subtitle">${cards.length} card${cards.length === 1 ? "" : "s"} \u00b7 ${
     allStudied ? "all studied" : `${n} to study`
   }</p>

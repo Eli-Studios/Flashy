@@ -223,10 +223,14 @@ textarea { resize: vertical; min-height: 5.5rem; }
   white-space: nowrap;
 }
 
-.tree-row .folder-icon {
-  width: 1.05em;
-  height: 1.05em;
-  vertical-align: -0.15em;
+/* Icon sizing applies everywhere (tree rows, headings, buttons) so the SVGs
+   scale with the surrounding text instead of collapsing to a default size */
+.folder-icon,
+.page-icon {
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  vertical-align: -0.2em;
   flex: none;
 }
 
