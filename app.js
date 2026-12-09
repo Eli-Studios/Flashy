@@ -1612,6 +1612,10 @@ function renderPage(main, page) {
   function refreshCardsView() {
     const cs = nodeCards(page.id);
     cardsView.hidden = writeMode && !cs.length;
+    /* the legacy jump/edit list is a Write-mode tool; Preview shows nothing
+       but the study-like cards view, so collapsing it really clears the page */
+    const legacy = main.querySelector(".doc-cards");
+    if (legacy) legacy.hidden = !writeMode || !cs.length;
     $("#doc-cards-view-count", main).textContent = `${cs.length} card${
       cs.length === 1 ? "" : "s"
     }`;
@@ -1817,7 +1821,9 @@ function renderPage(main, page) {
 
   function flushDoc() {
     cancelPendingSave();
-    closeSlash(true);
+    /* an open slash menu stays open: the debounced autosave must never yank
+       the menu away while the user is still reading or choosing a block
+       (the pending "/" is just saved as literal text) */
     const next = lines.join("\n");
     if (next !== page.content) {
       undoStack.push(page.content);
@@ -1884,6 +1890,13 @@ function renderPage(main, page) {
     const menu = document.createElement("div");
     menu.className = "doc-slash";
     wrap.appendChild(menu);
+    /* near the bottom of the window (right above the floating toolbar) the
+       menu would drop into the toolbar \u2014 flip it above the block instead */
+    const r = wrap.getBoundingClientRect();
+    if (window.innerHeight - r.bottom < 300 && r.top > 300) menu.classList.add("up");
+    /* clicking an item must not blur the block, or the menu would close
+       before the click ever lands */
+    menu.addEventListener("mousedown", (e) => e.preventDefault());
     slash = { wrap, menu };
     updateSlash();
   }
@@ -2426,6 +2439,7 @@ function renderPage(main, page) {
   };
   $("#doc-tab-write", main).onclick = () => setMode("write");
   $("#doc-tab-preview", main).onclick = () => {
+    closeSlash(true); /* settle a pending "/" before leaving the editor */
     if (saveTimer) flushDoc();
     setMode("preview");
   };
@@ -2487,7 +2501,7 @@ function renderPage(main, page) {
     $("#doc-subtitle", main).textContent = `${cs.length} card${
       cs.length === 1 ? "" : "s"
     } \u00b7 ${as ? "all studied" : `${nn} to study`}`;
-    cardsWrap.hidden = !cs.length;
+    /* cardsWrap visibility is owned by refreshCardsView() (mode aware) */
     $("#doc-cards-count", main).textContent = `${cs.length} card${
       cs.length === 1 ? "" : "s"
     } from this page`;

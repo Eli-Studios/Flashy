@@ -1759,7 +1759,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
   position: absolute;
   top: calc(100% + 4px);
   left: 2rem;
-  z-index: 30;
+  z-index: 60; /* above the sticky editor toolbar (z-30) it drops toward */
   min-width: 230px;
   max-height: 260px;
   overflow-y: auto;
@@ -1769,6 +1769,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
   box-shadow: var(--shadow);
   padding: 0.3rem;
 }
+.doc-slash.up { top: auto; bottom: calc(100% + 4px); }
 .doc-slash-item {
   display: flex;
   align-items: baseline;
