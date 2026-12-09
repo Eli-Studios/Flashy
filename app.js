@@ -1573,7 +1573,7 @@ function renderReview(main) {
         <span>${session.done} / ${session.total}</span>
       </div>
 
-      <div class="flashcard" id="flashcard" role="button" aria-label="Flip card" tabindex="0">
+      <div class="flashcard ${session.flipped ? "flipped" : ""}" id="flashcard" role="button" aria-label="Flip card" tabindex="0">
         <span class="side-label">${session.flipped ? "Answer" : "Question"}</span>
         <div class="content">${
           session.flipped ? answerHtml(card) : renderSide(card.front)
@@ -1582,10 +1582,10 @@ function renderReview(main) {
         ${session.flipped ? "" : `<span class="hint">${
           typeOn ? "Type the answer below, or click the card to reveal" : "Click or press Space to reveal"
         }</span>`}
+        ${session.flipped ? gradeRowHtml(card) : ""}
       </div>
 
       ${!session.flipped && typeOn ? typeRowHtml() : ""}
-      ${session.flipped ? gradeRowHtml(card) : ""}
       <div style="text-align:center; margin-top:1.25rem;">
         <button class="btn btn-ghost" id="btn-exit">✕ Exit review</button>
       </div>

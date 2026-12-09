@@ -69,7 +69,9 @@ git clone https://github.com/Eli-Studios/Flashy.git
 ## Studying
 
 Press **Study** on any page or folder and Flashy runs you through everything
-that's due. After each card you tell Flashy how it went:
+that's due. Reveal the answer and the four grade buttons appear as a strip
+along the bottom of the card itself — after each card you tell Flashy how it
+went:
 
 | Grade | What happens |
 |-------|--------------|
