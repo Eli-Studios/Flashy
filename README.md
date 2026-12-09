@@ -159,6 +159,11 @@ from a backup file**, pick a backup, and confirm: everything is replaced with
 the state from that day. Your backup file is plain JSON, readable by anyone
 (or any script) that wants to peek inside.
 
+Don't want to think about backups at all? Tick **Back up automatically** in
+the same dialog and choose your interval — from every minute to once a day.
+While Flashy is open, a fresh backup quietly lands in your Flashy folder at
+that pace, so you can never lose more than a few minutes of work.
+
 ## Privacy
 
 Flashy has no backend. There is no account, no analytics, and no network

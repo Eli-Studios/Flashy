@@ -130,6 +130,7 @@ function defaults() {
     streak: 0,
     lastStudyDay: null,
     pomo: pomoDefaults(),
+    autoBackup: { enabled: false, minutes: 10 },
     log: [],
   };
 }
@@ -174,6 +175,10 @@ function migrate(s) {
   }
   s.pomo = { ...pomoDefaults(), ...(s.pomo || {}) };
   if (!s.pomo.history || typeof s.pomo.history !== "object") s.pomo.history = {};
+  s.autoBackup = {
+    enabled: !!(s.autoBackup && s.autoBackup.enabled),
+    minutes: autoBackupClamp(s.autoBackup ? s.autoBackup.minutes : 10),
+  };
   delete s.decks;
   for (const c of s.cards) {
     if (c.deckId !== undefined) {
@@ -3924,6 +3929,13 @@ function downloadBackup(json) {
   }
 }
 
+async function writeBackupFile(handle, json) {
+  const file = await handle.getFileHandle(backupName(), { create: true });
+  const writable = await file.createWritable();
+  await writable.write(json);
+  await writable.close();
+}
+
 async function saveBackupToFolder() {
   const json = backupData();
   if (typeof window.showDirectoryPicker !== "function") {
@@ -3941,14 +3953,63 @@ async function saveBackupToFolder() {
       backupDirHandle = await window.showDirectoryPicker({ id: "flashy", mode: "readwrite" });
       await idbSet("dir", backupDirHandle);
     }
-    const file = await backupDirHandle.getFileHandle(backupName(), { create: true });
-    const writable = await file.createWritable();
-    await writable.write(json);
-    await writable.close();
+    await writeBackupFile(backupDirHandle, json);
     toast(`Backup saved as ${backupName()}`);
   } catch (err) {
     if (err && err.name === "AbortError") return;
     downloadBackup(json);
+  }
+}
+
+/* ---------- Auto-backup ----------
+   Opt-in: writes the same full-state backup into the remembered Flashy folder
+   every N minutes. Never triggers folder pickers or downloads on its own \u2014
+   if the folder is unavailable the next manual backup fixes it. */
+
+let autoBackupTimer = null;
+let autoBackupWarned = false;
+
+function autoBackupClamp(min) {
+  min = Math.round(Number(min));
+  if (!Number.isFinite(min)) return 10;
+  return Math.min(1440, Math.max(1, min));
+}
+
+function autoBackupRestart() {
+  if (autoBackupTimer) {
+    clearTimeout(autoBackupTimer);
+    autoBackupTimer = null;
+  }
+  if (!state.autoBackup || !state.autoBackup.enabled) return;
+  const ms = autoBackupClamp(state.autoBackup.minutes) * 60000;
+  autoBackupTimer = setTimeout(() => {
+    autoBackupTimer = null;
+    autoBackupRun();
+  }, ms);
+}
+
+async function autoBackupRun() {
+  try {
+    if (!state.autoBackup || !state.autoBackup.enabled) return;
+    autoBackupRestart(); // keep the loop alive even if the write fails below
+    if (typeof window.showDirectoryPicker !== "function") return; // never auto-download
+    const json = backupData();
+    if (!backupDirHandle) backupDirHandle = await idbGet("dir");
+    if (backupDirHandle) {
+      const perm = await backupDirHandle.queryPermission({ mode: "readwrite" });
+      if (perm !== "granted") backupDirHandle = null;
+    }
+    if (!backupDirHandle) {
+      if (!autoBackupWarned) {
+        autoBackupWarned = true;
+        toast("Auto-backup paused \u2014 open Backup once to re-allow folder access");
+      }
+      return;
+    }
+    await writeBackupFile(backupDirHandle, json);
+    toast(`Auto-backup saved as ${backupName()}`);
+  } catch {
+    /* silent \u2014 the next tick or manual backup retries */
   }
 }
 
@@ -4016,6 +4077,23 @@ function backupDialog() {
           <input type="file" id="btn-backup-file" accept=".json,application/json" />
         </label>
       </div>
+      <div class="modal-actions" style="flex-direction:column;align-items:stretch;gap:0.5rem;margin-top:1rem;">
+        <label class="check-row" for="backup-auto">
+          <input type="checkbox" id="backup-auto" ${
+            state.autoBackup.enabled ? "checked" : ""
+          } />
+          Back up automatically
+        </label>
+        <div class="field" style="margin:0;">
+          <label for="backup-auto-min">Auto-backup interval (minutes)</label>
+          <input id="backup-auto-min" type="number" min="1" max="1440" value="${
+            state.autoBackup.minutes
+          }" ${state.autoBackup.enabled ? "" : "disabled"} />
+        </div>
+        <p class="hint" style="margin:0;">
+          Writes a backup into your Flashy folder at this interval while Flashy is open.
+        </p>
+      </div>
       <div class="modal-actions" style="margin-top:1rem;">
         <button type="button" class="btn" id="btn-cancel">Close</button>
       </div>
@@ -4031,9 +4109,23 @@ function backupDialog() {
     r.onload = () => restoreFromFile(String(r.result));
     r.readAsText(f);
   });
+  const autoBox = $("#backup-auto", modalForm);
+  const autoMin = $("#backup-auto-min", modalForm);
+  autoBox.addEventListener("change", () => {
+    autoMin.disabled = !autoBox.checked;
+    state.autoBackup.enabled = autoBox.checked;
+    save();
+    autoBackupRestart();
+  });
+  autoMin.addEventListener("change", () => {
+    state.autoBackup.minutes = autoBackupClamp(autoMin.value);
+    autoMin.value = state.autoBackup.minutes;
+    save();
+    autoBackupRestart();
+  });
 }
 
-window.__backup = { backupData, applyBackup, restoreFromFile };
+window.__backup = { backupData, applyBackup, restoreFromFile, autoBackupRun, autoBackupRestart };
 
 /* ---------- Wire up static UI ---------- */
 
@@ -4090,4 +4182,5 @@ pomoSync();
 /* ---------- Init ---------- */
 
 setTheme(state.theme);
+autoBackupRestart();
 render();
