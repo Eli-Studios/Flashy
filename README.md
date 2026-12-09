@@ -147,7 +147,9 @@ file into Flashy's **Import** dialog. Flashy reads RemNote's raw export format
 and rebuilds your real structure — folders stay folders, pages become pages,
 and the imported card count matches what RemNote itself reports. Image
 occlusions and trashed items are detected and reported instead of silently
-vanishing.
+vanishing. Flashy also reads each item's **creation date** and places your
+imported folders and pages **oldest first**, so the outline you built over the
+years appears in the order you actually created it.
 
 You can also import plain text (`Q >> A`, cloze `{{deletions}}`, multiple
 choice, lists), CSV, and more — with a live preview before anything is saved.
@@ -155,9 +157,9 @@ choice, lists), CSV, and more — with a live preview before anything is saved.
 ## Backups
 
 Everything in Flashy lives on your device, so keep a backup. The slim **rail
-at the sidebar's edge** floats there unobtrusively and is always visible —
-and if you need more room for your library, just **drag the sidebar's edge**
-to resize it (double-click the edge to reset):
+at the top of the sidebar's edge** floats there unobtrusively and is always
+visible — and if you need more room for your library, just **drag the
+sidebar's edge** to resize it (double-click the edge to reset):
 
 - **Floppy button** — saves a backup *immediately*: one dated file
   (`flashy-backup-2024-05-01-1423.json`) written straight into your Flashy
@@ -166,7 +168,8 @@ to resize it (double-click the edge to reset):
   is replaced with the state from that day
 - **Cogwheel** — backup settings: choose your backup folder, and set up
   **auto-backup** with any interval from 5 seconds up to months (seconds,
-  minutes, hours, days, weeks, months)
+  minutes, hours, days, weeks, months). You can set the interval before or
+  after ticking the auto-backup box — it is always editable.
 
 A backup is the complete application state, not just cards:
 

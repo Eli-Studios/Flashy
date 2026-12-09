@@ -180,9 +180,8 @@ body.resizing { cursor: col-resize; user-select: none; }
 /* backup rail: floats at the sidebar edge, no background column of its own */
 .tool-rail {
   position: fixed;
-  top: 50%;
+  top: 0.65rem;
   left: calc(var(--sidebar-w, 250px) + 5px);
-  transform: translateY(-50%);
   z-index: 60;
   display: flex;
   flex-direction: column;

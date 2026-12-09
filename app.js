@@ -2998,9 +2998,16 @@ function remJsonToStructure(json, opts = {}) {
     kidsIndex.get(p).push(rem);
   }
   const structKids = (rem) =>
-    (kidsIndex.get(rem._id) ?? []).sort(
-      (a, b) => (a.x ?? a.o ?? 0) - (b.x ?? b.o ?? 0)
-    );
+    (kidsIndex.get(rem._id) ?? []).sort((a, b) => {
+      // prefer the real RemNote creation date (old to newest), fall back to x
+      if (
+        Number.isFinite(Number(a.createdAt)) &&
+        Number.isFinite(Number(b.createdAt)) &&
+        Number(a.createdAt) !== Number(b.createdAt)
+      )
+        return Number(a.createdAt) - Number(b.createdAt);
+      return (a.x ?? a.o ?? 0) - (b.x ?? b.o ?? 0);
+    });
 
   const subCards = new Map();
   const inProgress = new Set();
@@ -3052,21 +3059,37 @@ function remJsonToStructure(json, opts = {}) {
     const name = remNodeName(rem, byId);
     const isDoc = remIsDoc(rem, byId);
 
+    const createdAt = Number(rem.createdAt) || null;
     if (!childNodes.length) {
       if (loose.length)
-        return { name, kind: "page", cards: loose, children: [], _sub: [...loose] };
+        return {
+          name,
+          kind: "page",
+          cards: loose,
+          children: [],
+          createdAt,
+          _sub: [...loose],
+        };
       if (!isDoc || REM_POWERUP_NAME_RE.test(name)) return null;
       return {
         name,
         kind: remIsFolder(rem, byId) ? "folder" : "page",
         cards: [],
         children: [],
+        createdAt,
         _sub: [],
       };
     }
-    const node = { name, kind: "folder", cards: [], children: childNodes };
+    const node = { name, kind: "folder", cards: [], children: childNodes, createdAt };
     if (loose.length)
-      node.children.unshift({ name, kind: "page", cards: loose, children: [], _sub: [...loose] });
+      node.children.unshift({
+        name,
+        kind: "page",
+        cards: loose,
+        children: [],
+        createdAt,
+        _sub: [...loose],
+      });
     node._sub = [...loose];
     for (const cn of childNodes) node._sub.push(...cn._sub);
     return node;
@@ -3076,6 +3099,7 @@ function remJsonToStructure(json, opts = {}) {
     name: node.name,
     kind: node.kind,
     cards: node.cards,
+    createdAt: node.createdAt ?? null,
     children: node.children.map(clean),
   });
 
@@ -3087,6 +3111,8 @@ function remJsonToStructure(json, opts = {}) {
     const node = build(rem, new Set());
     if (node) roots.push(clean(node));
   }
+  // top-level items oldest first, matching the old-to-newest order inside folders
+  roots.sort((a, b) => (a.createdAt ?? Infinity) - (b.createdAt ?? Infinity));
 
   let pages = 0;
   let cards = 0;
@@ -3651,7 +3677,7 @@ function submitRemStructureImport() {
       parentId,
       type: t.children.length ? "folder" : "page",
       name: t.name,
-      createdAt: Date.now(),
+      createdAt: t.createdAt || Date.now(),
       order: order++,
     };
     state.nodes.push(node);
@@ -4233,7 +4259,7 @@ async function backupSettingsDialog() {
         <p class="hint" id="backup-folder-name" style="margin:0 0 0.45rem;">No folder chosen yet</p>
         <button type="button" class="btn" id="btn-choose-folder">Choose folder\u2026</button>
         <p class="hint" style="margin:0.35rem 0 0;">
-          The rail button on the far left saves straight into this folder.
+          The rail button next to the sidebar saves straight into this folder.
           Browsers without folder support download the file instead.
         </p>
       </div>
@@ -4245,8 +4271,8 @@ async function backupSettingsDialog() {
         <label for="backup-auto-num">Auto-backup interval</label>
         <div style="display:flex;gap:0.5rem;">
           <input id="backup-auto-num" type="number" min="1" value="${split.value}"
-                 style="flex:1;" ${state.autoBackup.enabled ? "" : "disabled"} />
-          <select id="backup-auto-unit" ${state.autoBackup.enabled ? "" : "disabled"}>
+                 style="flex:1;" />
+          <select id="backup-auto-unit">
             ${BACKUP_UNITS.map(
               ([name]) => `<option value="${name}" ${name === split.unit ? "selected" : ""}>${name}</option>`
             ).join("")}
@@ -4300,7 +4326,6 @@ async function backupSettingsDialog() {
     autoBackupRestart();
   };
   autoBox.addEventListener("change", () => {
-    autoNum.disabled = autoUnit.disabled = !autoBox.checked;
     state.autoBackup.enabled = autoBox.checked;
     save();
     autoBackupRestart();
@@ -4316,6 +4341,7 @@ async function backupSettingsDialog() {
 }
 
 window.__backup = { backupData, applyBackup, restoreFromFile, autoBackupRun, autoBackupRestart };
+window.__rem = { remJsonToStructure };
 
 /* ---------- Wire up static UI ---------- */
 
