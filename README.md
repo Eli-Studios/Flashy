@@ -33,9 +33,7 @@ No accounts, no cloud, no tracking: your cards never leave your device.
 
 <img src="docs/screenshots/paper.svg" width="100%" alt="Flashy home screen in the paper theme">
 
-One app, three moods — switch anytime from the sidebar. In the paper mood,
-flashcard text is written in a **handwriting-style font** and sits neatly on
-the card's **ruled lines**, like notes on real paper.
+One app, three moods — switch anytime from the sidebar.
 
 ## Why Flashy?
 

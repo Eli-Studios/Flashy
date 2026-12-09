@@ -83,8 +83,6 @@
   --shadow: 0 6px 18px rgba(96, 80, 50, 0.16);
   --radius: 10px;
   --font: Georgia, "Times New Roman", "Iowan Old Style", serif;
-  --font-hand: "Bradley Hand", "Segoe Print", "Chalkboard SE", "Comic Sans MS",
-    "Dancing Script", "Comic Neue", cursive;
 }
 
 /* ---------- Base ---------- */
@@ -951,49 +949,12 @@ button.crumb:hover { background: var(--surface-hover); color: var(--text); }
   border-radius: 8px;
   border: 1px solid #d3c5a0;
   box-shadow: 0 2px 6px rgba(96, 80, 50, 0.1);
-  background: var(--surface);
-}
-
-/* handwriting on ruled paper: the ruling is drawn on the content block and
-   the line-height matches the 32px raster, so every text line sits exactly
-   on one rule instead of floating between them */
-:root[data-theme="paper"] .flashcard .content,
-:root[data-theme="paper"] .preview-card .content {
-  font-family: var(--font-hand);
-  line-height: 32px;
-  border-radius: 4px;
-  padding: 0 0.6rem 5px;
-  background: repeating-linear-gradient(
-    transparent, transparent 31px,
-    rgba(96, 80, 50, 0.1) 31px, rgba(96, 80, 50, 0.1) 32px
-  );
-}
-
-:root[data-theme="paper"] .flashcard .content ol,
-:root[data-theme="paper"] .flashcard .content ul,
-:root[data-theme="paper"] .flashcard .content p,
-:root[data-theme="paper"] .preview-card .content ol,
-:root[data-theme="paper"] .preview-card .content ul,
-:root[data-theme="paper"] .preview-card .content p {
-  line-height: 32px;
-}
-
-/* list answers keep the rhythm too: no extra margins/gaps between items */
-:root[data-theme="paper"] .flashcard .content .answer-list,
-:root[data-theme="paper"] .preview-card .content .answer-list {
-  margin: 0;
-  gap: 0;
-}
-
-/* preview cards read like real index cards in paper mode: the ruled strip
-   starts one full blank band above the first text line (the band is exactly
-   one 32px raster step, so the text still sits precisely on its rule) */
-:root[data-theme="paper"] .preview-card .content {
-  padding-top: 32px;
-}
-
-:root[data-theme="paper"] .preview-card .content .answer-list {
-  margin-top: 0;
+  background:
+    repeating-linear-gradient(
+      transparent, transparent 31px,
+      rgba(96, 80, 50, 0.1) 31px, rgba(96, 80, 50, 0.1) 32px
+    ),
+    var(--surface);
 }
 
 .flashcard .side-label {
