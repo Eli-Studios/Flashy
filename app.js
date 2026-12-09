@@ -822,12 +822,14 @@ function renderHome(main) {
       </div>
 
       <div class="study-prefs">
-        <button class="global-type" id="btn-global-type"
+        <button class="global-type pref-type" id="btn-global-type"
                 title="Global default for typing answers \u2014 decks and single cards can override it">
+          <span class="pref-dot" aria-hidden="true"></span>
           \u2328 Type answers: ${state.typeAnswer ? "On" : "Off"}
         </button>
-        <button class="global-type" id="btn-global-smart"
+        <button class="global-type pref-smart" id="btn-global-smart"
                 title="Intelligent check for typed answers: forgives typos, word order and filler words. Runs 100% offline \u2014 no cloud, no AI model.">
+          <span class="pref-dot" aria-hidden="true"></span>
           \u2713 Smart check: ${smartCheckOn() ? "On" : "Off"}
         </button>
       </div>
