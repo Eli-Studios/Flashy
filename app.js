@@ -772,14 +772,6 @@ function buildTree(container, opts = {}) {
 
 function renderSidebar() {
   buildTree($("#node-list"), { dnd: true });
-  const gt = $("#btn-global-type");
-  gt.textContent = `⌨ Type answers: ${state.typeAnswer ? "On" : "Off"}`;
-  gt.classList.toggle("toggled", !!state.typeAnswer);
-  const sc = $("#btn-global-smart");
-  if (sc) {
-    sc.textContent = `\u2713 Smart check: ${smartCheckOn() ? "On" : "Off"}`;
-    sc.classList.toggle("toggled", smartCheckOn());
-  }
   $$(".nav [data-nav]").forEach((b) =>
     b.classList.toggle("active", b.dataset.nav === view.name)
   );
@@ -827,6 +819,17 @@ function renderHome(main) {
         <span class="chip chip-again">${due} due</span>
         <span class="chip chip-easy">${fresh} new</span>
         ${state.streak ? `<span class="chip chip-hard">${state.streak}-day streak \ud83d\udd25</span>` : ""}
+      </div>
+
+      <div class="study-prefs">
+        <button class="global-type" id="btn-global-type"
+                title="Global default for typing answers \u2014 decks and single cards can override it">
+          \u2328 Type answers: ${state.typeAnswer ? "On" : "Off"}
+        </button>
+        <button class="global-type" id="btn-global-smart"
+                title="Intelligent check for typed answers: forgives typos, word order and filler words. Runs 100% offline \u2014 no cloud, no AI model.">
+          \u2713 Smart check: ${smartCheckOn() ? "On" : "Off"}
+        </button>
       </div>
 
       ${
@@ -888,6 +891,22 @@ function renderHome(main) {
   }
   $("#btn-import", main).onclick = importDialog;
   $("#btn-new-exam", main).onclick = () => examDialog();
+  $("#btn-global-type", main).onclick = () => {
+    state.typeAnswer = !state.typeAnswer;
+    save();
+    render();
+    toast(state.typeAnswer ? "Type answers on by default" : "Type answers off by default");
+  };
+  $("#btn-global-smart", main).onclick = () => {
+    state.answerCheck = smartCheckOn() ? "exact" : "smart";
+    save();
+    render();
+    toast(
+      smartCheckOn()
+        ? "Smart check on \u2014 typos, word order and filler words are forgiven"
+        : "Smart check off \u2014 answers must match exactly"
+    );
+  };
 
   const grid = $("#node-grid", main);
   const roots = childNodes(null);
@@ -6031,22 +6050,6 @@ $$(".nav [data-nav]").forEach((btn) => {
 $$(".theme-switch button").forEach((btn) => {
   btn.onclick = () => setTheme(btn.dataset.themeOpt);
 });
-$("#btn-global-type").onclick = () => {
-  state.typeAnswer = !state.typeAnswer;
-  save();
-  render();
-  toast(state.typeAnswer ? "Type answers on by default" : "Type answers off by default");
-};
-$("#btn-global-smart").onclick = () => {
-  state.answerCheck = smartCheckOn() ? "exact" : "smart";
-  save();
-  render();
-  toast(
-    smartCheckOn()
-      ? "Smart check on \u2014 typos, word order and filler words are forgiven"
-      : "Smart check off \u2014 answers must match exactly"
-  );
-};
 
 /* permanent backup rail */
 $("#btn-rail-backup").onclick = () => saveBackupToFolder();

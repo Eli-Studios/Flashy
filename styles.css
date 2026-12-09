@@ -474,6 +474,21 @@ body.resizing { cursor: col-resize; user-select: none; }
 }
 
 .global-type:hover { background: var(--surface-hover); color: var(--text); }
+
+/* study preferences live on Home, next to the study entry points */
+.study-prefs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+}
+.study-prefs .global-type {
+  width: auto;
+  margin-bottom: 0;
+  padding: 0.38rem 0.8rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+}
 .global-type.toggled {
   border-color: var(--accent);
   background: var(--accent-soft);

@@ -110,7 +110,8 @@ you'll have to write the answer out. For multi-answer cards you get one input
 field per expected answer, judged individually. Muscle memory included.
 
 **Smart answer check** — exact strings are a bad way to judge knowledge, so
-Flashy has an optional intelligent checker (*Smart check* in the sidebar). It
+Flashy has an optional intelligent checker (the *Smart check* pill on Home,
+next to *Type answers*). It
 understands that `the processor`, `a Processor` and `processor` are the same
 answer, forgives small typos, ignores filler words and word order, and matches
 number words with digits. And it runs **100% offline** — a small
