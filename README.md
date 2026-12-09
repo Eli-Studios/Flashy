@@ -109,6 +109,15 @@ cards? Turn on *type answers* globally, per deck, or for a single card, and
 you'll have to write the answer out. For multi-answer cards you get one input
 field per expected answer, judged individually. Muscle memory included.
 
+**Smart answer check** — exact strings are a bad way to judge knowledge, so
+Flashy has an optional intelligent checker (*Smart check* in the sidebar). It
+understands that `the processor`, `a Processor` and `processor` are the same
+answer, forgives small typos, ignores filler words and word order, and matches
+number words with digits. And it runs **100% offline** — a small
+deterministic pipeline in plain JavaScript, no cloud, no AI model, no network.
+When it isn't sure, it never guesses: it asks *"Count it as correct?"* and
+you decide with one click.
+
 **Multiline answers** — an answer can span several lines (a numbered list, a
 set of facts, or a "which one is right?" with one marked answer). Flashy
 shows them as a tidy list on the answer side and quizzes each item on its

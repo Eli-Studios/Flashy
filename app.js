@@ -123,6 +123,7 @@ function defaults() {
   return {
     theme: "dark",
     typeAnswer: false,
+    answerCheck: "exact", /* "exact" | "smart" (offline fuzzy checker) */
     remBothWays: true,
     nodes: [],
     cards: [],
@@ -774,6 +775,11 @@ function renderSidebar() {
   const gt = $("#btn-global-type");
   gt.textContent = `⌨ Type answers: ${state.typeAnswer ? "On" : "Off"}`;
   gt.classList.toggle("toggled", !!state.typeAnswer);
+  const sc = $("#btn-global-smart");
+  if (sc) {
+    sc.textContent = `\u2713 Smart check: ${smartCheckOn() ? "On" : "Off"}`;
+    sc.classList.toggle("toggled", smartCheckOn());
+  }
   $$(".nav [data-nav]").forEach((b) =>
     b.classList.toggle("active", b.dataset.nav === view.name)
   );
@@ -2724,12 +2730,12 @@ function renderReview(main) {
 
       ${!session.flipped && typeOn ? typeRowHtml(card) : ""}
       ${
-        session.flipped
+        session.flipped && !verdictPending()
           ? gradeRowHtml(card, session.selGrade ?? suggestedGrade(card))
           : ""
       }
       ${
-        session.flipped
+        session.flipped && !verdictPending()
           ? `<div class="grade-hint hint">Enter confirms the highlighted button · ←/→ picks another</div>`
           : ""
       }
@@ -2762,6 +2768,13 @@ function renderReview(main) {
     $("#btn-check", main).onclick = submitTyped;
   }
   if (session.flipped) bindGradeButtons(main, card);
+  $$(".tf-verdict", main).forEach((b) =>
+    (b.onclick = () =>
+      resolveTypedClose(
+        b.dataset.ok === "1",
+        b.dataset.idx !== undefined ? Number(b.dataset.idx) : undefined
+      ))
+  );
 }
 
 function typeRowHtml(card) {
@@ -2791,12 +2804,22 @@ function typeRowHtml(card) {
 
 function typedFeedbackHtml() {
   if (!session.flipped || session.typed === undefined) return "";
+  const askRow = (i, typed, want) => `
+    <div class="tf-row close">
+      \u2714? Answer ${i + 1}: you typed \u201c${esc(typed)}\u201d \u2014 expected \u201c${esc(want)}\u201d
+      <span class="tf-ask">Count it as correct?
+        <button type="button" class="tf-verdict" data-ok="1" data-idx="${i}">Correct</button>
+        <button type="button" class="tf-verdict" data-ok="0" data-idx="${i}">Wrong</button>
+      </span>
+    </div>`;
   if (Array.isArray(session.typedMulti)) {
     const rows = session.typedMulti
       .map((r, i) => {
         const want = (session.typedExpected || [])[i] ?? "";
+        if (r.v === "close")
+          return askRow(i, r.typed, want);
         return r.ok
-          ? `<div class="tf-row ok">\u2714 Answer ${i + 1}: ${esc(want)}</div>`
+          ? `<div class="tf-row ok">\u2714 Answer ${i + 1}: ${esc(want)}${r.v === "ok" && normAnswer(r.typed) !== normAnswer(want) ? " (smart match)" : ""}</div>`
           : `<div class="tf-row bad">\u2718 Answer ${i + 1}: you typed \u201c${esc(
               r.typed
             )}\u201d \u2014 expected \u201c${esc(want)}\u201d</div>`;
@@ -2806,8 +2829,18 @@ function typedFeedbackHtml() {
       session.typedOk ? "correct" : "wrong"
     } multi">${rows}</div>`;
   }
+  if (session.typedVerdict === "close")
+    return `<div class="typed-feedback close">
+      <div class="tf-row close">
+        \u2714? You typed \u201c${esc(session.typed)}\u201d \u2014 expected \u201c${esc(session.typedBack)}\u201d
+        <span class="tf-ask">Count it as correct?
+          <button type="button" class="tf-verdict" data-ok="1">Correct</button>
+          <button type="button" class="tf-verdict" data-ok="0">Wrong</button>
+        </span>
+      </div>
+    </div>`;
   return session.typedOk
-    ? `<div class="typed-feedback correct">\u2714 Correct</div>`
+    ? `<div class="typed-feedback correct">\u2714 Correct${session.typedVerdict === "ok" && normAnswer(session.typed) !== normAnswer(session.typedBack) ? " (smart match)" : ""}</div>`
     : `<div class="typed-feedback wrong">\u2718 You typed: ${esc(session.typed)}</div>`;
 }
 
@@ -2819,6 +2852,145 @@ function normAnswer(s) {
     .replace(/[.,!?;:'"„“”()\[\]]+/g, "");
 }
 
+/* ---------- intelligent answer check (100% local, offline) ----------
+   No cloud model: a deterministic pipeline decides whether a typed answer is
+   semantically right.  1) exact match after normalization, 2) article and
+   number-word folding, 3) typo tolerance (Levenshtein similarity),
+   4) stopword-stripped stem overlap (word order and filler words do not
+   matter).  Borderline cases are never guessed \u2014 the user confirms. */
+
+function levenshtein(a, b) {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(
+        prev[j] + 1,
+        cur[j - 1] + 1,
+        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+const SMART_SYNONYMS = {
+  js: "javascript",
+  cpu: "processor", prozessor: "processor",
+  pc: "computer", rechner: "computer",
+  handy: "smartphone", phone: "smartphone",
+  webseite: "website", internetseite: "website", homepage: "website",
+  pic: "image", picture: "image", bild: "image",
+  movie: "film",
+  auto: "car", automobile: "car",
+  notebook: "laptop",
+};
+const SMART_NUMBERS = {
+  zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6",
+  seven: "7", eight: "8", nine: "9", ten: "10", eleven: "11", twelve: "12",
+  null: "0", eins: "1", zwei: "2", drei: "3", vier: "4", fünf: "5",
+  sechs: "6", sieben: "7", acht: "8", neun: "9", zehn: "10",
+};
+const SMART_STOPWORDS = new Set(
+  ("a an the and or of to in on for with is are was were be been it its this that " +
+   "by as at from into not no do does did can could will would must der die das den " +
+   "dem des ein eine einen einem einer eines und oder von zu in an auf fur fuer mit " +
+   "ist sind war waren sein werden kann koennen muss nicht kein keine man sich").split(" ")
+);
+
+function smartStem(w) {
+  let t = w;
+  for (const suf of ["ungen", "heiten", "ingen", "endes", "ende", "esten", "eres"]) {
+    if (t.length > suf.length + 3 && t.endsWith(suf)) return t.slice(0, -suf.length);
+  }
+  for (const suf of ["ies", "es", "en", "er", "e", "s", "n"]) {
+    if (t.length > suf.length + 2 && t.endsWith(suf)) return t.slice(0, -suf.length);
+  }
+  return t;
+}
+
+function smartTokens(text) {
+  return normAnswer(text)
+    .split(" ")
+    .filter(Boolean)
+    .map((w) => SMART_NUMBERS[w] ?? SMART_SYNONYMS[w] ?? w)
+    .filter((w) => !SMART_STOPWORDS.has(w))
+    .map(smartStem)
+    .filter((w) => w.length > 1);
+}
+
+function smartTokensRaw(text) {
+  /* tokens before stemming \u2014 used for exact-phrase token comparison */
+  return normAnswer(text)
+    .split(" ")
+    .filter(Boolean)
+    .map((w) => SMART_NUMBERS[w] ?? SMART_SYNONYMS[w] ?? w)
+    .filter((w) => !SMART_STOPWORDS.has(w));
+}
+
+/* verdict: "ok" (accepted), "close" (borderline \u2014 the user decides) or "bad" */
+function answerVerdict(expected, typed) {
+  const a = normAnswer(expected || "");
+  const b = normAnswer(typed || "");
+  if (!b) return "bad";
+  if (a === b) return "ok";
+  const fold = (t) => t.replace(/^(the|a|an|der|die|das|ein|eine|einen|einem|einer) /, "");
+  if (fold(a) === fold(b)) return "ok";
+  const lev = 1 - levenshtein(a, b) / Math.max(a.length, b.length, 1);
+  if (lev >= 0.85) return "ok";
+  if (lev >= 0.72) return "close";
+  const ra = smartTokensRaw(a);
+  const rb = smartTokensRaw(b);
+  if (ra.length && rb.length && ra.join(" ") === rb.join(" ")) return "ok";
+  const ta = smartTokens(a);
+  const tb = smartTokens(b);
+  if (ta.length && tb.length) {
+    const inter = ta.filter((x) => tb.includes(x)).length;
+    const dice = (2 * inter) / (ta.length + tb.length);
+    if (dice >= 0.99 && inter > 0) return "ok";
+    if (dice >= 0.6 && inter > 0) return "close";
+  }
+  return "bad";
+}
+
+const smartCheckOn = () => state.answerCheck === "smart";
+
+/* a borderline verdict is waiting for the user to confirm it */
+function verdictPending() {
+  if (!session || !session.flipped) return false;
+  if (Array.isArray(session.typedMulti))
+    return session.typedMulti.some((r) => r.v === "close");
+  return session.typedVerdict === "close";
+}
+
+/* exposed for the test suite and for power users in the console */
+window.__check = { answerVerdict, verdictFor, levenshtein, smartTokens };
+
+function resolveTypedClose(ok, idx) {
+  if (!verdictPending()) return;
+  if (Array.isArray(session.typedMulti)) {
+    const row = session.typedMulti[idx ?? session.typedMulti.findIndex((r) => r.v === "close")];
+    if (row) {
+      row.v = ok ? "ok" : "bad";
+      row.ok = ok;
+    }
+    session.typedOk = session.typedMulti.every((r) => r.ok);
+  } else {
+    session.typedVerdict = ok ? "ok" : "bad";
+    session.typedOk = ok;
+  }
+  render();
+}
+
+function verdictFor(expected, typed) {
+  if (!smartCheckOn()) return normAnswer(typed) === normAnswer(expected || "") ? "ok" : "bad";
+  return answerVerdict(expected, typed);
+}
+
 function submitTyped() {
   const card = currentCard();
   if (!session || session.flipped || !card) return;
@@ -2827,15 +2999,18 @@ function submitTyped() {
     const items = backItems(card);
     session.typedExpected = items.map(stripItemPrefix);
     session.typedMulti = inputs.map((inp, i) => {
-      const want = normAnswer(stripItemPrefix(items[i] ?? ""));
-      return { typed: inp.value, ok: normAnswer(inp.value) === want };
+      const want = stripItemPrefix(items[i] ?? "");
+      const v = verdictFor(want, inp.value);
+      return { typed: inp.value, ok: v === "ok", v };
     });
     session.typed = session.typedMulti.map((r) => r.typed).filter(Boolean).join(" | ");
     session.typedOk = session.typedMulti.every((r) => r.ok);
   } else {
     const input = $("#type-input");
     session.typed = input ? input.value : "";
-    session.typedOk = normAnswer(session.typed) === normAnswer(card.back || "");
+    session.typedVerdict = verdictFor(card.back || "", session.typed);
+    session.typedBack = card.back || "";
+    session.typedOk = session.typedVerdict === "ok";
     session.typedMulti = null;
   }
   session.flipped = true;
@@ -3468,6 +3643,15 @@ document.addEventListener("keydown", (e) => {
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
   if (view.name === "review" && session) {
+    /* a borderline smart-check verdict is on screen: Enter accepts it as
+       correct, everything else waits until the user decided */
+    if (verdictPending()) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        return resolveTypedClose(true);
+      }
+      return;
+    }
     if (!currentCard()) {
       /* session finished — Enter activates the Done button */
       if (e.key === "Enter") {
@@ -5852,6 +6036,16 @@ $("#btn-global-type").onclick = () => {
   save();
   render();
   toast(state.typeAnswer ? "Type answers on by default" : "Type answers off by default");
+};
+$("#btn-global-smart").onclick = () => {
+  state.answerCheck = smartCheckOn() ? "exact" : "smart";
+  save();
+  render();
+  toast(
+    smartCheckOn()
+      ? "Smart check on \u2014 typos, word order and filler words are forgiven"
+      : "Smart check off \u2014 answers must match exactly"
+  );
 };
 
 /* permanent backup rail */

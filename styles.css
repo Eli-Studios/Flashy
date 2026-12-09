@@ -945,6 +945,33 @@ button.crumb:hover { background: var(--surface-hover); color: var(--text); }
 .tf-row.ok { color: var(--good); }
 .tf-row.bad { color: var(--again); overflow-wrap: anywhere; }
 
+/* borderline smart-check verdict: the user decides */
+.typed-feedback.close,
+.tf-row.close { color: var(--warn, #ffb224); }
+.tf-ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: 0.5rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.tf-verdict {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.tf-verdict:hover { background: var(--surface-hover); }
+.tf-verdict[data-ok="1"]:hover { background: var(--good); color: var(--bg, #14171d); border-color: transparent; }
+.tf-verdict[data-ok="0"]:hover { background: var(--again); color: var(--bg, #14171d); border-color: transparent; }
+
 /* multiline answer rendered as a tidy list on the answer side */
 .answer-list {
   margin: 0.25rem 0 0;
