@@ -3546,9 +3546,15 @@ function renderStats(main) {
   const stages = { new: 0, short: 0, long: 0 };
   cards.forEach((c) => stages[memoryStage(c)]++);
   const pct = (n) => (total ? Math.round((n / total) * 100) : 0);
-  const avgStrength = total
-    ? Math.round(cards.reduce((a, c) => a + cardStrength(c), 0) / total)
+  const rawStrength = total
+    ? cards.reduce((a, c) => a + cardStrength(c), 0) / total
     : 0;
+  const avgStrength = Math.round(rawStrength);
+  /* a real but tiny average (many new cards, a few just started) must not
+     display as a flat 0% — that would read as "nothing in memory" */
+  const strengthLabel =
+    avgStrength === 0 && rawStrength > 0 ? "<1%" : `${avgStrength}%`;
+  const strengthWidth = avgStrength === 0 && rawStrength > 0 ? 1 : avgStrength;
 
   /* remembering: retention + grade mix */
   const retAll = retentionOf(log);
@@ -3632,9 +3638,9 @@ function renderStats(main) {
         <p class="hint">Cards reach long-term memory once their review interval grows past ${LONG_TERM_DAYS} days.</p>
         <div class="strength-row">
           <span>Average memory strength</span>
-          <strong>${avgStrength}%</strong>
+          <strong>${strengthLabel}</strong>
         </div>
-        <div class="progress"><div class="progress-bar" style="width:${avgStrength}%"></div></div>
+        <div class="progress"><div class="progress-bar" style="width:${strengthWidth}%"></div></div>
       </div>
 
       <div class="row-header"><h2>Remembering</h2></div>
