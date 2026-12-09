@@ -123,7 +123,10 @@ graded right away, the regular grade buttons stay out of your way.
 **Multiline answers** — an answer can span several lines (a numbered list, a
 set of facts, or a "which one is right?" with one marked answer). Flashy
 shows them as a tidy list on the answer side and quizzes each item on its
-own.
+own. Long cards stay comfortable too: the view **auto-scrolls** so the
+next answer field — and later the *Again / Hard / Good / Easy* buttons —
+are always in sight, and fields you've already answered quietly
+collapse out of the way (click one to correct it).
 
 **"Study again"** — once every card in a deck has been studied, the button
 changes to *Study again*, so you're never stuck wondering what's left.

@@ -997,6 +997,27 @@ button.crumb:hover { background: var(--surface-hover); color: var(--text); }
   margin-bottom: 0.6rem;
 }
 
+/* multi-answer study comfort: answered fields autohide (collapse to a quiet
+   strip) so the next field and the grade buttons stay in view without
+   scrolling; click a collapsed field to re-expand and correct it */
+.type-inputs .type-input {
+  transition:
+    opacity 0.18s ease,
+    padding 0.18s ease,
+    background-color 0.18s ease,
+    border-color 0.18s ease;
+}
+.type-inputs .type-input.done {
+  padding-top: 0.28rem;
+  padding-bottom: 0.28rem;
+  font-size: 0.85rem;
+  text-align: left;
+  opacity: 0.6;
+  cursor: pointer;
+  border-color: color-mix(in srgb, var(--good) 40%, var(--border));
+  background: color-mix(in srgb, var(--good) 9%, transparent);
+}
+
 .tf-row { font-weight: 500; font-size: 0.95rem; margin-top: 0.25rem; }
 .tf-row.ok { color: var(--good); }
 .tf-row.bad { color: var(--again); overflow-wrap: anywhere; }

@@ -2720,6 +2720,13 @@ function currentCard() {
   return state.cards.find((c) => c.id === session?.queue[0]);
 }
 
+/* scrollIntoView is missing in some engines (tests) — never explode on it */
+function scrollIntoViewSafe(el, opts) {
+  if (el && typeof el.scrollIntoView === "function") {
+    try { el.scrollIntoView(opts); } catch (err) { /* older engines reject options */ }
+  }
+}
+
 function renderReview(main) {
   /* drop queue entries whose cards no longer exist (deleted mid-session
      elsewhere) so a stale id can never masquerade as a finished session */
@@ -2781,14 +2788,36 @@ function renderReview(main) {
           /* multi-answer cards: Enter advances to the next answer field,
              the last field (or the Check button) submits them all */
           const next = inputs[idx + 1];
-          if (next) next.focus();
+          if (next) {
+            /* autohide: collapse the answered field behind the caret */
+            if (ti.value.trim()) ti.classList.add("done");
+            next.focus();
+          }
           else submitTyped();
         }
       })
     );
+    /* autoscroll keeps the active answer field in view; focusing a
+       collapsed field re-expands it for corrections */
+    inputs.forEach((ti) =>
+      ti.addEventListener("focus", () => {
+        ti.classList.remove("done");
+        scrollIntoViewSafe(ti, { block: "nearest", behavior: "smooth" });
+      })
+    );
+    /* a long question can push the first field below the fold */
+    scrollIntoViewSafe(inputs[0], { block: "nearest", behavior: "smooth" });
     $("#btn-check", main).onclick = submitTyped;
   }
   if (session.flipped) bindGradeButtons(main, card);
+  if (session.flipped) {
+    /* autoscroll: bring an open verdict question or the grade buttons into
+       view, so long (multi-answer) cards never hide them below the fold */
+    scrollIntoViewSafe(
+      $(".tf-row.close", main) || $(".grade-row", main) || $(".review-footer", main),
+      { block: "nearest", behavior: "smooth" }
+    );
+  }
   $$(".tf-verdict", main).forEach((b) =>
     (b.onclick = () =>
       resolveTypedClose(
