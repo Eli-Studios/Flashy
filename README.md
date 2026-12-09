@@ -101,8 +101,9 @@ breaks are when your brain consolidates what you just reviewed. Flashy has a
 focus timer built right in:
 
 - The **focus timer lives in the sidebar footer** — hit *Start focus* and the
-  sidebar expands to show the stopwatch; click anywhere outside to tuck it
-  away while it keeps counting (the cogwheel opens its settings)
+  sidebar expands to show the stopwatch. Click anywhere outside and it shrinks
+  to just the running clock; click the clock to bring the controls back (the
+  cogwheel opens its settings)
 - A round is 25 minutes of studying, then a 5-minute break — after four
   rounds you've earned a long 15-minute break (all adjustable)
 - The timer counts **how many cards you finish per round**, so you can see
@@ -141,11 +142,17 @@ choice, lists), CSV, and more — with a live preview before anything is saved.
 
 ## Backups
 
-Everything in Flashy lives on your device, so keep a backup. Click **Backup**
-on the home page and Flashy writes **one dated file**
-(`flashy-backup-2024-05-01-1423.json`) into a folder on your computer — the
-Flashy folder you pick once, and every future backup lands there with a single
-click.
+Everything in Flashy lives on your device, so keep a backup. The slim **rail
+on the far left** of the app is always visible and has you covered:
+
+- **Floppy button** — saves a backup *immediately*: one dated file
+  (`flashy-backup-2024-05-01-1423.json`) written straight into your Flashy
+  folder, no dialogs
+- **Restore button** — pick any earlier backup file and confirm; everything
+  is replaced with the state from that day
+- **Cogwheel** — backup settings: choose your backup folder, and set up
+  **auto-backup** with any interval from 5 seconds up to months (seconds,
+  minutes, hours, days, weeks, months)
 
 A backup is the complete application state, not just cards:
 
@@ -156,15 +163,12 @@ A backup is the complete application state, not just cards:
 - All settings, including the current theme
 
 Browsers without folder access automatically download the file instead — save
-it wherever you keep your Flashy files. To restore, open **Backup → Restore
-from a backup file**, pick a backup, and confirm: everything is replaced with
-the state from that day. Your backup file is plain JSON, readable by anyone
-(or any script) that wants to peek inside.
+it wherever you keep your Flashy files. Your backup file is plain JSON,
+readable by anyone (or any script) that wants to peek inside.
 
-Don't want to think about backups at all? Tick **Back up automatically** in
-the same dialog and choose your interval — from every minute to once a day.
-While Flashy is open, a fresh backup quietly lands in your Flashy folder at
-that pace, so you can never lose more than a few minutes of work.
+With auto-backup enabled, a fresh backup quietly lands in your Flashy folder
+at your interval while Flashy is open — so you can never lose more than a few
+minutes of work.
 
 ## Privacy
 

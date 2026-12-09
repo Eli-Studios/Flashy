@@ -130,7 +130,7 @@ function defaults() {
     streak: 0,
     lastStudyDay: null,
     pomo: pomoDefaults(),
-    autoBackup: { enabled: false, minutes: 10 },
+    autoBackup: { enabled: false, seconds: 600 },
     log: [],
   };
 }
@@ -175,9 +175,10 @@ function migrate(s) {
   }
   s.pomo = { ...pomoDefaults(), ...(s.pomo || {}) };
   if (!s.pomo.history || typeof s.pomo.history !== "object") s.pomo.history = {};
+  const ab = s.autoBackup || {};
   s.autoBackup = {
-    enabled: !!(s.autoBackup && s.autoBackup.enabled),
-    minutes: autoBackupClamp(s.autoBackup ? s.autoBackup.minutes : 10),
+    enabled: !!ab.enabled,
+    seconds: autoBackupClamp(ab.seconds ?? (ab.minutes ? ab.minutes * 60 : 600)),
   };
   delete s.decks;
   for (const c of s.cards) {
@@ -756,7 +757,6 @@ function renderHome(main) {
         </div>
         <div class="actions">
           <button class="btn btn-ghost" id="btn-import">\u2b06\ufe0f Import</button>
-          <button class="btn btn-ghost" id="btn-backup">\ud83d\udcbe Backup</button>
           <button class="btn btn-ghost" id="btn-new-exam">\ud83d\udcc5 New exam</button>
           <button class="btn btn-primary" id="btn-study-all" ${
             allStudied || due + fresh ? "" : "disabled"
@@ -830,7 +830,6 @@ function renderHome(main) {
     };
   }
   $("#btn-import", main).onclick = importDialog;
-  $("#btn-backup", main).onclick = backupDialog;
   $("#btn-new-exam", main).onclick = () => examDialog();
 
   const grid = $("#node-grid", main);
@@ -3597,6 +3596,7 @@ function pomoOpenPanel() {
   if (!pop) return;
   pop.hidden = false;
   $("#pomo").classList.add("open");
+  $("#pomo").classList.remove("mini");
 }
 
 function pomoRun() {
@@ -3976,10 +3976,30 @@ async function saveBackupToFolder() {
 let autoBackupTimer = null;
 let autoBackupWarned = false;
 
-function autoBackupClamp(min) {
-  min = Math.round(Number(min));
-  if (!Number.isFinite(min)) return 10;
-  return Math.min(1440, Math.max(1, min));
+/* interval units: internally everything is stored in seconds */
+const BACKUP_UNITS = [
+  ["seconds", 1],
+  ["minutes", 60],
+  ["hours", 3600],
+  ["days", 86400],
+  ["weeks", 604800],
+  ["months", 2592000], /* 30 days */
+];
+
+function autoBackupClamp(seconds) {
+  const n = Math.round(Number(seconds));
+  if (!Number.isFinite(n)) return 600;
+  return Math.min(31536000, Math.max(5, n)); /* 5 s .. 1 year */
+}
+
+/* pick the largest unit that divides the interval evenly */
+function autoBackupSplit(seconds) {
+  seconds = autoBackupClamp(seconds);
+  for (let i = BACKUP_UNITS.length - 1; i > 0; i--) {
+    const [name, f] = BACKUP_UNITS[i];
+    if (seconds % f === 0) return { value: seconds / f, unit: name };
+  }
+  return { value: seconds, unit: "seconds" };
 }
 
 function autoBackupRestart() {
@@ -3988,7 +4008,7 @@ function autoBackupRestart() {
     autoBackupTimer = null;
   }
   if (!state.autoBackup || !state.autoBackup.enabled) return;
-  const ms = autoBackupClamp(state.autoBackup.minutes) * 60000;
+  const ms = autoBackupClamp(state.autoBackup.seconds) * 1000;
   autoBackupTimer = setTimeout(() => {
     autoBackupTimer = null;
     autoBackupRun();
@@ -4065,71 +4085,100 @@ function applyBackup(obj) {
   toast("Backup restored");
 }
 
-function backupDialog() {
+async function backupSettingsDialog() {
+  const split = autoBackupSplit(state.autoBackup.seconds);
   openModal(`
     <div class="modal-inner">
-      <h2>Backup &amp; restore</h2>
+      <h2>Backup settings</h2>
       <p class="subtitle" style="margin:-0.5rem 0 1rem;">
-        Save everything \u2014 cards, folders, exams, statistics, focus history, settings and theme \u2014
-        into your Flashy folder as one dated file.
+        A backup is one dated JSON file with everything: cards, folders, exams,
+        statistics, focus history, settings and theme.
       </p>
-      <div class="modal-actions" style="flex-direction:column;align-items:stretch;gap:0.5rem;">
-        <button type="button" class="btn btn-primary" id="btn-backup-save">Save backup to my Flashy folder</button>
-        <p class="hint" style="margin:0;">
-          The folder is remembered, so future backups land there with one click.
-          Browsers without folder access download the file instead.
+      <div class="field">
+        <span>Backup folder</span>
+        <p class="hint" id="backup-folder-name" style="margin:0 0 0.45rem;">No folder chosen yet</p>
+        <button type="button" class="btn" id="btn-choose-folder">Choose folder\u2026</button>
+        <p class="hint" style="margin:0.35rem 0 0;">
+          The rail button on the far left saves straight into this folder.
+          Browsers without folder support download the file instead.
         </p>
-        <label class="field" style="margin-top:0.5rem;">
-          <span>Restore from a backup file</span>
-          <input type="file" id="btn-backup-file" accept=".json,application/json" />
-        </label>
       </div>
-      <div class="modal-actions" style="flex-direction:column;align-items:stretch;gap:0.5rem;margin-top:1rem;">
-        <label class="check-row" for="backup-auto">
-          <input type="checkbox" id="backup-auto" ${
-            state.autoBackup.enabled ? "checked" : ""
-          } />
-          Back up automatically
-        </label>
-        <div class="field" style="margin:0;">
-          <label for="backup-auto-min">Auto-backup interval (minutes)</label>
-          <input id="backup-auto-min" type="number" min="1" max="1440" value="${
-            state.autoBackup.minutes
-          }" ${state.autoBackup.enabled ? "" : "disabled"} />
+      <label class="check-row" for="backup-auto" style="margin-top:0.9rem;">
+        <input type="checkbox" id="backup-auto" ${state.autoBackup.enabled ? "checked" : ""} />
+        Back up automatically
+      </label>
+      <div class="field" style="margin-top:0.5rem;">
+        <label for="backup-auto-num">Auto-backup interval</label>
+        <div style="display:flex;gap:0.5rem;">
+          <input id="backup-auto-num" type="number" min="1" value="${split.value}"
+                 style="flex:1;" ${state.autoBackup.enabled ? "" : "disabled"} />
+          <select id="backup-auto-unit" ${state.autoBackup.enabled ? "" : "disabled"}>
+            ${BACKUP_UNITS.map(
+              ([name]) => `<option value="${name}" ${name === split.unit ? "selected" : ""}>${name}</option>`
+            ).join("")}
+          </select>
         </div>
-        <p class="hint" style="margin:0;">
+        <p class="hint" style="margin:0.35rem 0 0;">
           Writes a backup into your Flashy folder at this interval while Flashy is open.
         </p>
       </div>
       <div class="modal-actions" style="margin-top:1rem;">
+        <button type="button" class="btn btn-primary" id="btn-backup-now">Save backup now</button>
         <button type="button" class="btn" id="btn-cancel">Close</button>
       </div>
     </div>
   `);
   modalForm.dataset.action = "";
   $("#btn-cancel", modalForm).onclick = () => modal.close();
-  $("#btn-backup-save", modalForm).onclick = saveBackupToFolder;
-  $("#btn-backup-file", modalForm).addEventListener("change", (e) => {
-    const f = e.target.files && e.target.files[0];
-    if (!f) return;
-    const r = new FileReader();
-    r.onload = () => restoreFromFile(String(r.result));
-    r.readAsText(f);
-  });
+  $("#btn-backup-now", modalForm).onclick = saveBackupToFolder;
+
+  const folderName = $("#backup-folder-name", modalForm);
+  if (backupDirHandle && backupDirHandle.name) folderName.textContent = backupDirHandle.name;
+  else {
+    idbGet("dir").then((h) => {
+      if (h && h.name && folderName.isConnected) folderName.textContent = h.name;
+    });
+  }
+  $("#btn-choose-folder", modalForm).onclick = async () => {
+    if (typeof window.showDirectoryPicker !== "function") {
+      toast("This browser can't pick folders \u2014 backups download instead");
+      return;
+    }
+    try {
+      backupDirHandle = await window.showDirectoryPicker({ id: "flashy", mode: "readwrite" });
+      await idbSet("dir", backupDirHandle);
+      folderName.textContent = backupDirHandle.name;
+      autoBackupWarned = false;
+      toast(`Backup folder set: ${backupDirHandle.name}`);
+      autoBackupRestart();
+    } catch (err) {
+      if (!err || err.name !== "AbortError") toast("Could not set the backup folder");
+    }
+  };
+
   const autoBox = $("#backup-auto", modalForm);
-  const autoMin = $("#backup-auto-min", modalForm);
+  const autoNum = $("#backup-auto-num", modalForm);
+  const autoUnit = $("#backup-auto-unit", modalForm);
+  const syncAuto = () => {
+    const f = (BACKUP_UNITS.find(([n]) => n === autoUnit.value) || BACKUP_UNITS[0])[1];
+    state.autoBackup.seconds = autoBackupClamp(Number(autoNum.value) * f);
+    save();
+    autoBackupRestart();
+  };
   autoBox.addEventListener("change", () => {
-    autoMin.disabled = !autoBox.checked;
+    autoNum.disabled = autoUnit.disabled = !autoBox.checked;
     state.autoBackup.enabled = autoBox.checked;
     save();
     autoBackupRestart();
   });
-  autoMin.addEventListener("change", () => {
-    state.autoBackup.minutes = autoBackupClamp(autoMin.value);
-    autoMin.value = state.autoBackup.minutes;
+  autoNum.addEventListener("change", () => {
+    const f = (BACKUP_UNITS.find(([n]) => n === autoUnit.value) || BACKUP_UNITS[0])[1];
+    state.autoBackup.seconds = autoBackupClamp(Number(autoNum.value) * f);
+    autoNum.value = state.autoBackup.seconds / f;
     save();
     autoBackupRestart();
   });
+  autoUnit.addEventListener("change", syncAuto);
 }
 
 window.__backup = { backupData, applyBackup, restoreFromFile, autoBackupRun, autoBackupRestart };
@@ -4161,10 +4210,24 @@ $("#btn-global-type").onclick = () => {
   toast(state.typeAnswer ? "Type answers on by default" : "Type answers off by default");
 };
 
+/* permanent backup rail */
+$("#btn-rail-backup").onclick = () => saveBackupToFolder();
+$("#btn-rail-settings").onclick = backupSettingsDialog;
+$("#btn-rail-restore").onclick = () => $("#restore-file").click();
+$("#restore-file").addEventListener("change", (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => restoreFromFile(String(r.result));
+  r.readAsText(f);
+  e.target.value = "";
+});
+
 $("#pomo-dock").onclick = () => {
   const pop = $("#pomo-pop");
   pop.hidden = !pop.hidden;
   $("#pomo").classList.toggle("open", !pop.hidden);
+  if (!pop.hidden) $("#pomo").classList.remove("mini");
 };
 /* clicking an empty area of the app collapses the timer panel; clicks on
    buttons, inputs or dialogs (e.g. closing the timer settings) never do */
@@ -4175,8 +4238,20 @@ document.addEventListener("click", (e) => {
   if (t && t.closest && t.closest("button, a, input, select, textarea, label, dialog, #modal")) {
     return;
   }
-  pomoEl.classList.remove("open");
+  if (pomo.running) {
+    /* keep the running clock visible; only the buttons collapse */
+    pomoEl.classList.add("mini");
+    return;
+  }
+  pomoEl.classList.remove("open", "mini");
   $("#pomo-pop").hidden = true;
+});
+/* clicking the running clock brings the buttons back */
+$("#pomo-pop").addEventListener("click", (e) => {
+  const pomoEl = $("#pomo");
+  if (!pomoEl.classList.contains("mini")) return;
+  if (e.target && e.target.closest && e.target.closest("button, input, label")) return;
+  pomoEl.classList.remove("mini");
 });
 $("#pomo-toggle").onclick = () => (pomo.running ? pomoPause() : pomoRun());
 $("#pomo-reset").onclick = pomoResetCurrent;

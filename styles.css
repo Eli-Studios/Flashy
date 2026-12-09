@@ -163,6 +163,41 @@ textarea { resize: vertical; min-height: 5.5rem; }
 
 .app { display: flex; height: 100vh; }
 
+/* permanent backup rail on the far left, next to the sidebar */
+.tool-rail {
+  width: 52px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.65rem 0.35rem;
+  background: var(--bg-alt);
+  border-right: 1px solid var(--border);
+}
+
+.rail-btn {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.rail-btn svg { width: 18px; height: 18px; }
+
+.rail-btn:hover {
+  color: var(--accent);
+  background: var(--surface-hover);
+  border-color: var(--border);
+}
+
 /* ---------- Sidebar ---------- */
 
 .sidebar {
@@ -1271,6 +1306,14 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
   border-bottom-right-radius: 4px;
 }
 
+/* mini state while running: keep the clock, collapse the buttons */
+.pomo.mini .pomo-actions,
+.pomo.mini .pomo-meta { display: none; }
+
+.pomo.mini .pomo-clock { cursor: pointer; }
+
+.pomo.mini .pomo-pop { padding-bottom: 0.45rem; }
+
 @keyframes pomo-expand {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: none; }
@@ -1359,4 +1402,11 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 
 @media (max-width: 720px) {
   .pomo-clock { width: 112px; height: 112px; }
+  .tool-rail {
+    width: 100%;
+    flex-direction: row;
+    justify-content: center;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
 }
