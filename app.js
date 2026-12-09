@@ -3754,7 +3754,11 @@ function pomoSync() {
       : pomo.phase === "work"
         ? "Start focus"
         : "Start break";
-  $("#pomo-progress").style.width = `${Math.round((1 - shown / total) * 100)}%`;
+  const ring = $("#pomo-ring");
+  if (ring) {
+    const CIRC = 2 * Math.PI * 52;
+    ring.style.strokeDashoffset = String((shown / total) * CIRC);
+  }
   $("#pomo-pill-time").textContent = pomo.running ? time : POMO_LABELS[pomo.phase];
   document.title = pomo.running
     ? `${time} ${pomo.phase === "work" ? "\u00b7 Focus" : "\u00b7 Break"} \u2014 Flashy`
@@ -3861,13 +3865,17 @@ $("#pomo-dock").onclick = () => {
   pop.hidden = !pop.hidden;
   $("#pomo").classList.toggle("open", !pop.hidden);
 };
-/* clicking anywhere outside the timer panel collapses it */
+/* clicking an empty area of the app collapses the timer panel; clicks on
+   buttons, inputs or dialogs (e.g. closing the timer settings) never do */
 document.addEventListener("click", (e) => {
   const pomoEl = $("#pomo");
-  if (pomoEl.classList.contains("open") && !pomoEl.contains(e.target)) {
-    pomoEl.classList.remove("open");
-    $("#pomo-pop").hidden = true;
+  if (!pomoEl.classList.contains("open") || pomoEl.contains(e.target)) return;
+  const t = e.target;
+  if (t && t.closest && t.closest("button, a, input, select, textarea, label, dialog, #modal")) {
+    return;
   }
+  pomoEl.classList.remove("open");
+  $("#pomo-pop").hidden = true;
 });
 $("#pomo-toggle").onclick = () => (pomo.running ? pomoPause() : pomoRun());
 $("#pomo-reset").onclick = pomoResetCurrent;

@@ -1273,19 +1273,66 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 
 .pomo-phase { font-weight: 700; font-size: 0.92rem; flex: 1; }
 
-.pomo-cycle { color: var(--text-muted); font-size: 0.74rem; }
+.pomo-cycle { color: var(--text-muted); font-size: 0.7rem; }
+
+/* ring clock */
+
+.pomo-clock {
+  position: relative;
+  width: 128px;
+  height: 128px;
+  margin: 0.2rem auto 0.1rem;
+}
+
+.pomo-clock svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.pomo-ring-bg {
+  fill: none;
+  stroke: var(--surface-hover);
+  stroke-width: 8;
+}
+
+.pomo-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-dasharray: 326.7256;
+  stroke-dashoffset: 326.7256;
+  transition: stroke-dashoffset 0.4s linear, stroke 0.25s ease;
+}
+
+.pomo[data-phase="brk"] .pomo-ring,
+.pomo[data-phase="longBrk"] .pomo-ring { stroke: var(--good); }
+
+.pomo-clock-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+}
 
 .pomo-time {
-  font-size: 2.4rem;
+  font-size: 1.55rem;
   font-weight: 700;
   line-height: 1;
   letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
 }
 
-.pomo-meta { color: var(--text-muted); font-size: 0.8rem; min-height: 1rem; }
-
-.pomo .progress { margin: 0; }
+.pomo-meta {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  min-height: 1rem;
+  text-align: center;
+}
 
 .pomo-actions { display: flex; align-items: center; gap: 0.45rem; }
 

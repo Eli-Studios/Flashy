@@ -90,7 +90,6 @@
             <div class="pomo-head">
               <span class="pomo-dot"></span>
               <span class="pomo-phase" id="pomo-pop-phase">Focus</span>
-              <span class="pomo-cycle" id="pomo-cycle"></span>
               <button class="icon-btn" id="pomo-settings" title="Timer settings" aria-label="Timer settings">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -99,9 +98,17 @@
                 </svg>
               </button>
             </div>
-            <div class="pomo-time" id="pomo-time">25:00</div>
+            <div class="pomo-clock">
+              <svg viewBox="0 0 120 120" aria-hidden="true">
+                <circle class="pomo-ring-bg" cx="60" cy="60" r="52" />
+                <circle class="pomo-ring" id="pomo-ring" cx="60" cy="60" r="52" />
+              </svg>
+              <div class="pomo-clock-center">
+                <span class="pomo-time" id="pomo-time">25:00</span>
+                <span class="pomo-cycle" id="pomo-cycle">Round 1 of 4</span>
+              </div>
+            </div>
             <div class="pomo-meta" id="pomo-meta">Ready to focus</div>
-            <div class="progress"><div class="progress-bar" id="pomo-progress" style="width:0%"></div></div>
             <div class="pomo-actions">
               <button class="btn btn-primary" id="pomo-toggle">Start focus</button>
               <button class="icon-btn" id="pomo-reset" title="Reset round" aria-label="Reset round">
