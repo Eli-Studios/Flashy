@@ -69,9 +69,8 @@ git clone https://github.com/Eli-Studios/Flashy.git
 ## Studying
 
 Press **Study** on any page or folder and Flashy runs you through everything
-that's due. Reveal the answer and the four grade buttons appear as a strip
-along the bottom of the card itself — after each card you tell Flashy how it
-went:
+that's due. Reveal the answer and the four grade buttons appear right below
+the card — after each card you tell Flashy how it went:
 
 | Grade | What happens |
 |-------|--------------|
@@ -90,7 +89,13 @@ summary, **Enter** presses *Done*.
 
 **Type-in answers** — want to be quizzed properly instead of just flipping
 cards? Turn on *type answers* globally, per deck, or for a single card, and
-you'll have to write the answer out. Muscle memory included.
+you'll have to write the answer out. For multi-answer cards you get one input
+field per expected answer, judged individually. Muscle memory included.
+
+**Multiline answers** — an answer can span several lines (a numbered list, a
+set of facts, or a "which one is right?" with one marked answer). Flashy
+shows them as a tidy list on the answer side and quizzes each item on its
+own.
 
 **"Study again"** — once every card in a deck has been studied, the button
 changes to *Study again*, so you're never stuck wondering what's left.
@@ -116,6 +121,8 @@ focus timer built right in:
 - The timer counts **how many cards you finish per round**, so you can see
   what each sprint actually did for your memory
 - A gentle sound and a notification let you know when a round ends
+- **The clock survives a closed tab** — close Flashy mid-round and the timer
+  pauses; reopen it and the countdown continues exactly where it stopped
 - The **Stats** page tracks your focus rounds, minutes, and cards per day
 
 ## Statistics
@@ -142,8 +149,10 @@ Flashy replaces the classic "deck list" with something better:
   app)
 - **Cards grow out of your notes.** A line like `Question >> Answer` is a
   flashcard, `{{spans like this}}` become cloze deletions, and indented
-  answers turn into multi-answer cards. Edit the document and your cards
-  follow — scheduling is preserved for every card you keep
+  answers turn into multi-answer cards. Press **Enter** at the end of a card
+  line and the editor hands you indented answer items — one per line — for a
+  proper multiline flashcard. Edit the document and your cards follow —
+  scheduling is preserved for every card you keep
 - **Drag & drop** — grab a page in the sidebar or Library and drop it into a
   folder, above or below a sibling to reorder, or onto empty space to move it up
 - **Expand / collapse all** with one click
@@ -163,6 +172,8 @@ years appears in the order you actually created it.
 
 You can also import plain text (`Q >> A`, cloze `{{deletions}}`, multiple
 choice, lists), CSV, and more — with a live preview before anything is saved.
+Multiline answers come along too: write `Front >>` and put the answer items on
+the following lines, and they import as one multi-answer card.
 
 ## Backups
 

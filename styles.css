@@ -931,6 +931,33 @@ button.crumb:hover { background: var(--surface-hover); color: var(--text); }
 .typed-feedback.correct { color: var(--good); }
 .typed-feedback.wrong { color: var(--again); overflow-wrap: anywhere; }
 
+/* multiline type-in: one input per expected answer */
+.type-row.multi { display: block; }
+
+.type-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-bottom: 0.6rem;
+}
+
+.tf-row { font-weight: 500; font-size: 0.95rem; margin-top: 0.25rem; }
+.tf-row.ok { color: var(--good); }
+.tf-row.bad { color: var(--again); overflow-wrap: anywhere; }
+
+/* multiline answer rendered as a tidy list on the answer side */
+.answer-list {
+  margin: 0.25rem 0 0;
+  padding-left: 1.4rem;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.answer-list li.correct::marker { color: var(--good); }
+.answer-list li.correct { color: var(--good); }
+
 .grade-row {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -1226,6 +1253,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
   .main { padding: 1.25rem 1rem 3rem; }
   .flashcard { min-height: 220px; padding: 1.5rem 1.25rem; }
   .flashcard .content { font-size: 1.2rem; }
+  .grade-row { grid-template-columns: repeat(2, 1fr); }
 }
 
 /* ---------- Pomodoro focus timer ---------- */
@@ -1429,20 +1457,16 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 
 /* ---------- Wiki page editor ---------- */
 
+/* the editor blends into the page — no card box around it */
 .doc-editor {
-  margin-top: 1.25rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  overflow: hidden;
+  margin-top: 0.75rem;
 }
 
 .doc-toolbar {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.4rem 0.6rem;
-  border-bottom: 1px solid var(--border);
+  padding: 0.4rem 0.2rem;
   flex-wrap: wrap;
 }
 
@@ -1522,7 +1546,13 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
   transition: background-color 0.12s ease;
 }
 
-.doc-block:hover, .doc-block:focus-within { background: var(--surface-hover); }
+/* answer items of a multiline flashcard sit indented under the card line,
+   tied to it with a soft left rule so they read as one unit */
+.doc-block[data-btype="answer"] {
+  margin-left: 1.9rem;
+  padding-left: 0.7rem;
+  border-left: 2px solid var(--border);
+}
 
 .doc-gutter {
   display: flex;
@@ -1827,60 +1857,6 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 .doc-cards summary:hover { color: var(--text); }
 
 .doc-cards .card-list { margin-top: 0.6rem; }
-
-/* ---------- Grading strip docked to the flashcard's bottom edge ---------- */
-
-/* While the answer is revealed the card carries its four grade buttons as a
-   full-width strip along its lower line, edge to edge. */
-.flashcard.flipped {
-  position: relative;
-  padding-bottom: 7rem;
-  cursor: default;
-}
-
-.flashcard.flipped:hover {
-  border-color: var(--border);
-  box-shadow: none;
-}
-
-:root[data-theme="paper"] .flashcard.flipped:hover {
-  border-color: #d3c5a0;
-  box-shadow: 0 2px 6px rgba(96, 80, 50, 0.1);
-}
-
-.flashcard .grade-row {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  margin: 0;
-  gap: 0;
-  grid-template-columns: repeat(4, 1fr);
-  border-top: 1px solid var(--border);
-  border-radius: 0 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px);
-  overflow: hidden;
-  background: var(--surface);
-}
-
-:root[data-theme="paper"] .flashcard .grade-row {
-  border-radius: 0 0 7px 7px;
-}
-
-.flashcard .grade-btn {
-  border: none;
-  border-left: 1px solid var(--border);
-  border-radius: 0;
-  padding: 1rem 0.4rem;
-}
-
-.flashcard .grade-btn:first-child { border-left: none; }
-
-.flashcard .grade-btn:hover { filter: brightness(1.06); transform: none; }
-
-@media (max-width: 720px) {
-  .flashcard.flipped { padding-bottom: 6.25rem; }
-  .flashcard .grade-btn { padding: 0.8rem 0.25rem; font-size: 0.9rem; }
-}
 
 .review-footer {
   display: flex;

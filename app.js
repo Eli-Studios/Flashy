@@ -533,6 +533,39 @@ function renderSide(text, revealIdx = -1) {
     .replace(/\n/g, "<br>");
 }
 
+/* ---------- Multiline answers ----------
+   A card back may hold several answer items separated by newlines
+   ("1. Paris\n2. Lyon", "\u2713 correct\nwrong", one per line). */
+
+const ITEM_PREFIX_RE = /^\s*(?:\u2713\s*)?(?:\d+[.)]\s*|[-*\u2022]\s+)?/;
+
+function backItems(card) {
+  return String(card.back || "")
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function stripItemPrefix(s) {
+  return s.replace(ITEM_PREFIX_RE, "").trim();
+}
+
+function backAnswerHtml(card) {
+  const items = backItems(card);
+  if (items.length < 2) return renderSide(card.back);
+  const mc = items.some((s) => /^\u2713/.test(s));
+  const numbered = items.every((s) => /^\d+[.)]\s/.test(s));
+  const tag = mc || !numbered ? "ul" : "ol";
+  const lis = items
+    .map((s) => {
+      const ok = /^\u2713/.test(s);
+      const text = stripItemPrefix(s);
+      return `<li${ok ? ' class="correct"' : ""}>${renderSide(text)}</li>`;
+    })
+    .join("");
+  return `<${tag} class="answer-list${mc ? " mc" : ""}">${lis}</${tag}>`;
+}
+
 /* ---------- Router / render ---------- */
 
 let renderedView = null;
@@ -1237,7 +1270,7 @@ function docExtractCards(text) {
     if (!lm) continue;
     const front = stripInlineMd(lm[1]).trim();
     let back = stripInlineMd(lm[3]).trim();
-    if (!back) {
+    const collectItems = () => {
       const items = [];
       let j = i + 1;
       while (j < lines.length && !/^\s*$/.test(lines[j]) && /^\s+/.test(lines[j])) {
@@ -1246,11 +1279,19 @@ function docExtractCards(text) {
         );
         j++;
       }
-      if (items.length) {
-        i = j - 1;
-        const clean = items.map((s2) => stripInlineMd(s2).trim()).filter(Boolean);
-        if (items.some((s2) => s2.includes("**"))) {
-          let ci = items.findIndex((s2) => s2.includes("**"));
+      return { items, j };
+    };
+    const res = collectItems();
+    if (res.items.length) {
+      i = res.j - 1;
+      const clean = res.items.map((s2) => stripInlineMd(s2).trim()).filter(Boolean);
+      if (clean.length) {
+        if (back) {
+          /* "Q >> A" followed by indented lines: the indented lines extend
+             the answer into a multiline back */
+          back = [back, ...clean].join("\n");
+        } else if (res.items.some((s2) => s2.includes("**"))) {
+          let ci = res.items.findIndex((s2) => s2.includes("**"));
           if (ci === -1) ci = 0;
           back = clean.map((s2, k) => (k === ci ? `\u2713 ${s2}` : s2)).join("\n");
         } else {
@@ -1320,10 +1361,23 @@ function docBlockPrefix(bt, num) {
   if (bt === "todo") return "- [ ] ";
   if (bt === "ul") return "- ";
   if (bt === "ol") return `${num || 1}. `;
+  if (bt === "answer") return "  - ";
   return "";
 }
 
+/* does this source line parse as a flashcard front >> back line? */
+function docIsCardLine(s) {
+  const line = String(s ?? "");
+  if (/^\s*```/.test(line) || /^\s*</.test(line)) return false;
+  if (/^(#{1,3}\s|>\s?)/.test(line.trimStart())) return false;
+  const t = line.replace(/^\s*(?:[-*]|\d+[.)])\s+/, "").trim();
+  if (clozeParts(t).length) return false;
+  return /^(.{2,}?)\s*(>>|==|::)\s*.*$/.test(t);
+}
+
 function docBtypeOf(raw) {
+  if (/^\s+[-*]\s/.test(raw)) return "answer";
+  if (/^\s+\d+[.)]\s/.test(raw)) return "answer";
   if (/^###\s/.test(raw)) return "h3";
   if (/^##\s/.test(raw)) return "h2";
   if (/^#\s/.test(raw)) return "h1";
@@ -1335,6 +1389,7 @@ function docBtypeOf(raw) {
 }
 
 function docInnerOf(raw, bt) {
+  if (bt === "answer") return raw.replace(/^\s+(?:[-*]|\d+[.)])\s+/, "");
   if (bt === "todo") return raw.replace(/^[-*]\s\[[ xX]\]\s?/, "");
   if (bt === "ul") return raw.replace(/^[-*]\s/, "");
   if (bt === "ol") return raw.replace(/^\d+[.)]\s/, "");
@@ -1412,6 +1467,7 @@ const DOC_SLASH_ITEMS = [
   ["code", "Code block", "Fenced code"],
   ["hr", "Divider", "Horizontal rule"],
   ["card", "Flashcard", "Question >> Answer"],
+  ["answer", "Answer item", "multiline flashcard answer"],
   ["cloze", "Cloze", "{{deletion}}"],
 ];
 
@@ -1825,7 +1881,7 @@ function renderPage(main, page) {
     const inner = domToMd(txt);
 
     /* Enter on an empty list item: leave the list (RemNote behaviour) */
-    if (!inner && (bt === "ul" || bt === "ol" || bt === "todo")) {
+    if (!inner && (bt === "ul" || bt === "ol" || bt === "todo" || bt === "answer")) {
       lines[start] = "";
       renderBlocks({ line: start, pos: "start" });
       queueSave();
@@ -1835,6 +1891,14 @@ function renderPage(main, page) {
     const atStart = docCaretAt(txt, "start");
     const atEnd = docCaretAt(txt, "end");
     const prefix = prefixOf(wrap);
+
+    /* Enter at the end of a flashcard line opens its multiline answer list */
+    if (bt === "p" && atEnd && docIsCardLine(lines[start] ?? "")) {
+      lines.splice(start + 1, 0, "  - ");
+      renderBlocks({ line: start + 1, pos: "start" });
+      queueSave();
+      return;
+    }
 
     if (atStart && inner) {
       /* new empty block above */
@@ -1853,7 +1917,8 @@ function renderPage(main, page) {
     }
     const left = domToMd(txt);
     lines[start] = prefix + left;
-    const cont = bt === "ul" || bt === "ol" || bt === "todo" ? prefix : "";
+    const cont =
+      bt === "ul" || bt === "ol" || bt === "todo" || bt === "answer" ? prefix : "";
     lines.splice(start + 1, 0, cont + right);
     renderBlocks({ line: start + 1, pos: "start" });
     queueSave();
@@ -1891,7 +1956,9 @@ function renderPage(main, page) {
       return;
     }
     const prevStart = +prev.dataset.start;
-    lines[prevStart] = (lines[prevStart] ?? "") + inner;
+    const pv = lines[prevStart] ?? "";
+    const glue = /(>>|==|::)\s*$/.test(pv) && inner ? " " : "";
+    lines[prevStart] = pv + glue + inner;
     lines.splice(start, 1);
     renderBlocks({ line: prevStart, pos: "end" });
     queueSave();
@@ -2328,7 +2395,7 @@ function renderPage(main, page) {
   };
 }
 
-window.__doc = { docExtractCards, syncPageCards, renderDoc };
+window.__doc = { docExtractCards, syncPageCards, renderDoc, docIsCardLine, backItems, stripItemPrefix };
 
 /* ---------- Review ---------- */
 
@@ -2389,7 +2456,7 @@ function renderReview(main) {
         <span>${session.done} / ${session.total}</span>
       </div>
 
-      <div class="flashcard ${session.flipped ? "flipped" : ""}" id="flashcard" role="button" aria-label="Flip card" tabindex="0">
+      <div class="flashcard" id="flashcard" role="button" aria-label="Flip card" tabindex="0">
         <span class="side-label">${session.flipped ? "Answer" : "Question"}</span>
         <div class="content">${
           session.flipped ? answerHtml(card) : renderSide(card.front)
@@ -2398,10 +2465,10 @@ function renderReview(main) {
         ${session.flipped ? "" : `<span class="hint">${
           typeOn ? "Type the answer below, or click the card to reveal" : "Click or press Space to reveal"
         }</span>`}
-        ${session.flipped ? gradeRowHtml(card) : ""}
       </div>
 
-      ${!session.flipped && typeOn ? typeRowHtml() : ""}
+      ${!session.flipped && typeOn ? typeRowHtml(card) : ""}
+      ${session.flipped ? gradeRowHtml(card) : ""}
       <div class="review-footer">
         <button class="btn btn-ghost" id="btn-edit-card">✎ Edit card</button>
         <button class="btn btn-ghost" id="btn-exit">✕ Exit review</button>
@@ -2413,21 +2480,39 @@ function renderReview(main) {
   $("#btn-exit", main).onclick = exitReview;
   $("#btn-edit-card", main).onclick = () => editCardDialog(card);
   if (!session.flipped && typeOn) {
-    const ti = $("#type-input", main);
-    ti.focus();
-    ti.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        e.stopPropagation();
-        submitTyped();
-      }
-    });
+    const inputs = $$(".type-row input", main);
+    (inputs[0] || { focus() {} }).focus();
+    inputs.forEach((ti) =>
+      ti.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.stopPropagation();
+          submitTyped();
+        }
+      })
+    );
     $("#btn-check", main).onclick = submitTyped;
   }
   if (session.flipped) bindGradeButtons(main, card);
 }
 
-function typeRowHtml() {
+function typeRowHtml(card) {
+  const items = card && card.type !== "cloze" ? backItems(card) : [];
+  if (items.length > 1) {
+    const inputs = items
+      .map(
+        (_, i) =>
+          `<input class="type-input" data-idx="${i}" autocomplete="off" autocapitalize="off"
+             spellcheck="false" placeholder="Answer ${i + 1} of ${items.length}"
+             aria-label="Answer ${i + 1} of ${items.length}" />`
+      )
+      .join("");
+    return `
+    <div class="type-row multi">
+      <div class="type-inputs">${inputs}</div>
+      <button class="btn btn-primary" id="btn-check">Check</button>
+    </div>`;
+  }
   return `
     <div class="type-row">
       <input id="type-input" autocomplete="off" autocapitalize="off" spellcheck="false"
@@ -2438,9 +2523,24 @@ function typeRowHtml() {
 
 function typedFeedbackHtml() {
   if (!session.flipped || session.typed === undefined) return "";
+  if (Array.isArray(session.typedMulti)) {
+    const rows = session.typedMulti
+      .map((r, i) => {
+        const want = (session.typedExpected || [])[i] ?? "";
+        return r.ok
+          ? `<div class="tf-row ok">\u2714 Answer ${i + 1}: ${esc(want)}</div>`
+          : `<div class="tf-row bad">\u2718 Answer ${i + 1}: you typed \u201c${esc(
+              r.typed
+            )}\u201d \u2014 expected \u201c${esc(want)}\u201d</div>`;
+      })
+      .join("");
+    return `<div class="typed-feedback ${
+      session.typedOk ? "correct" : "wrong"
+    } multi">${rows}</div>`;
+  }
   return session.typedOk
-    ? `<div class="typed-feedback correct">✔ Correct</div>`
-    : `<div class="typed-feedback wrong">✘ You typed: ${esc(session.typed)}</div>`;
+    ? `<div class="typed-feedback correct">\u2714 Correct</div>`
+    : `<div class="typed-feedback wrong">\u2718 You typed: ${esc(session.typed)}</div>`;
 }
 
 function normAnswer(s) {
@@ -2454,9 +2554,22 @@ function normAnswer(s) {
 function submitTyped() {
   const card = currentCard();
   if (!session || session.flipped || !card) return;
-  const input = $("#type-input");
-  session.typed = input ? input.value : "";
-  session.typedOk = normAnswer(session.typed) === normAnswer(card.back || "");
+  const inputs = $$(".type-row .type-input");
+  if (inputs.length > 1) {
+    const items = backItems(card);
+    session.typedExpected = items.map(stripItemPrefix);
+    session.typedMulti = inputs.map((inp, i) => {
+      const want = normAnswer(stripItemPrefix(items[i] ?? ""));
+      return { typed: inp.value, ok: normAnswer(inp.value) === want };
+    });
+    session.typed = session.typedMulti.map((r) => r.typed).filter(Boolean).join(" | ");
+    session.typedOk = session.typedMulti.every((r) => r.ok);
+  } else {
+    const input = $("#type-input");
+    session.typed = input ? input.value : "";
+    session.typedOk = normAnswer(session.typed) === normAnswer(card.back || "");
+    session.typedMulti = null;
+  }
   session.flipped = true;
   render();
 }
@@ -2648,7 +2761,7 @@ function answerHtml(card) {
       `<span class="hint">Cloze answer: <strong>${esc(card.back)}</strong></span>`
     );
   }
-  return renderSide(card.back);
+  return backAnswerHtml(card);
 }
 
 function gradeRowHtml(card) {
@@ -2691,6 +2804,8 @@ function flip() {
 function gradeCard(card, grade) {
   session.typed = undefined;
   session.typedOk = undefined;
+  session.typedMulti = null;
+  session.typedExpected = null;
   const s = schedule(card, grade);
 
   /* Statistics: remember every review (grades 0-3) for retention & activity */
@@ -2980,10 +3095,15 @@ function applyCardEdit(card, front, back, tia) {
       if (m && m[1].includes(oldFront)) {
         const head = m[1].split(oldFront).join(front);
         const parts = back.split("\n").map((s) => s.trim()).filter(Boolean);
+        /* swallow the old indented answer lines below the card line */
+        let stale = 0;
+        for (let k = i + 1; k < ls.length && !/^\s*$/.test(ls[k]) && /^\s+/.test(ls[k]); k++) {
+          stale++;
+        }
         if (parts.length > 1) {
-          ls.splice(i, 1, `${head}${m[2]}`, ...parts.map((s) => `  - ${s}`));
+          ls.splice(i, 1 + stale, `${head}${m[2]}`, ...parts.map((s) => `  - ${s}`));
         } else {
-          ls[i] = `${head}${m[2]} ${parts[0] ?? ""}`;
+          ls.splice(i, 1 + stale, `${head}${m[2]} ${parts[0] ?? ""}`);
         }
       } else {
         ls[i] = L.split(oldFront).join(front);
@@ -3461,12 +3581,48 @@ function detectImportFormat(text) {
   return "pairs";
 }
 
+/* "Q >>" alone on a line followed by plain lines: the lines below belong to
+   the answer until a blank line. Indent them so they parse as its children. */
+function joinSepContinuations(text) {
+  const lines = text.split("\n");
+  const out = [];
+  const endSep = /^(.*\S)\s*(>>|==|::|<<|<>)\s*$/;
+  for (let i = 0; i < lines.length; i++) {
+    const L = lines[i];
+    const m = L.match(endSep);
+    if (!m || !m[1].trim()) {
+      out.push(L);
+      continue;
+    }
+    const cont = [];
+    let j = i + 1;
+    while (j < lines.length) {
+      const nt = lines[j];
+      const t = nt.trim();
+      if (!t) break;                          /* blank line ends the block */
+      if (/^[ \t]+\S/.test(nt)) break;        /* already indented = child  */
+      if (findImportSep(t) || clozeParts(t).length) break;
+      if (endSep.test(t)) break;              /* next multiline front      */
+      cont.push(t);
+      j++;
+    }
+    if (!cont.length) {
+      out.push(L);
+      continue;
+    }
+    out.push(`${m[1]} ${m[2]} ${cont[0]}`);
+    for (let k = 1; k < cont.length; k++) out.push(`  ${cont[k]}`);
+    i = j - 1;
+  }
+  return out.join("\n");
+}
+
 function parseImportText(text, format = "auto") {
   const t = cleanImportText(text);
   const fmt = format === "auto" ? detectImportFormat(t) : format;
   const out = [];
   if (fmt === "remnote" || fmt === "simple") {
-    const root = parseOutlineLines(t);
+    const root = parseOutlineLines(joinSepContinuations(t));
     if (fmt === "remnote") {
       for (const c of root.children) emitRemNoteNode(c, out);
     } else {
@@ -4638,6 +4794,49 @@ const POMO_LABELS = { work: "Focus", brk: "Short break", longBrk: "Long break" }
 let pomo = { phase: "work", running: false, endsAt: 0, leftMs: 0, cycle: 0, studied: 0, timer: null };
 let pomoAudio = null;
 
+/* ---------- cross-session timer persistence ----------
+   The countdown is paused whenever the tab closes and continues from the
+   stored remainder the next time Flashy is opened. */
+
+function pomoSnapshot() {
+  if (!state.pomo || typeof state.pomo !== "object") return;
+  state.pomo.session = {
+    phase: pomo.phase,
+    running: pomo.running,
+    leftMs: Math.max(0, Math.round(pomo.running ? pomo.endsAt - Date.now() : pomo.leftMs)),
+    cycle: pomo.cycle,
+    studied: pomo.studied,
+  };
+}
+
+function pomoPersist() {
+  pomoSnapshot();
+  save();
+}
+
+function pomoRestoreSession() {
+  const s = state.pomo && state.pomo.session;
+  if (!s || typeof s !== "object") return;
+  if (s.phase !== "work" && s.phase !== "brk" && s.phase !== "longBrk") {
+    delete state.pomo.session;
+    return;
+  }
+  pomo.phase = s.phase;
+  pomo.cycle = Number(s.cycle) || 0;
+  pomo.studied = Number(s.studied) || 0;
+  const dur = pomoDuration(s.phase);
+  pomo.leftMs = Math.min(Math.max(0, Number(s.leftMs) || 0), dur);
+  pomo.running = false;
+  clearInterval(pomo.timer);
+  pomo.timer = null;
+  if (s.running) {
+    pomoRun(); /* recomputes endsAt from the stored remainder and resumes */
+  } else {
+    if (!pomo.leftMs) pomo.leftMs = dur;
+    pomoSync();
+  }
+}
+
 function dayKey(ts = Date.now()) {
   const d = new Date(ts);
   return (
@@ -4685,6 +4884,7 @@ function pomoPause() {
   clearInterval(pomo.timer);
   pomo.timer = null;
   pomo.leftMs = Math.max(0, pomo.endsAt - Date.now());
+  pomoPersist();
   pomoSync();
 }
 
@@ -4695,6 +4895,7 @@ function pomoResetCurrent() {
   pomo.endsAt = 0;
   pomo.leftMs = pomoDuration(pomo.phase);
   if (pomo.phase === "work") pomo.studied = 0;
+  pomoPersist();
   pomoSync();
 }
 
@@ -4709,7 +4910,10 @@ function pomoSetPhase(phase, autoStart) {
   clearInterval(pomo.timer);
   pomo.timer = null;
   if (autoStart) pomoRun();
-  else pomoSync();
+  else {
+    pomoPersist();
+    pomoSync();
+  }
 }
 
 function pomoTick() {
@@ -4718,6 +4922,12 @@ function pomoTick() {
   if (pomo.leftMs <= 0) {
     pomoComplete();
     return;
+  }
+  /* persist the remainder every ~5s so a closed tab never loses the clock */
+  pomo._sinceSave = (pomo._sinceSave || 0) + 500;
+  if (pomo._sinceSave >= 5000) {
+    pomo._sinceSave = 0;
+    pomoPersist();
   }
   pomoSync();
 }
@@ -5289,7 +5499,7 @@ async function backupSettingsDialog() {
 }
 
 window.__backup = { backupData, applyBackup, restoreFromFile, autoBackupRun, autoBackupRestart };
-window.__rem = { remJsonToStructure };
+window.__rem = { remJsonToStructure, parseImportText };
 
 /* ---------- Wire up static UI ---------- */
 
@@ -5411,7 +5621,12 @@ $("#pomo-skip").onclick = pomoSkip;
 $("#pomo-settings").onclick = pomoSettingsDialog;
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && pomo.running) pomoTick();
+  if (document.hidden && pomo.running) pomoPersist();
 });
+window.addEventListener("beforeunload", () => {
+  if (pomo.running || pomo.leftMs) pomoPersist();
+});
+pomoRestoreSession();
 pomoSync();
 /* ---------- Init ---------- */
 
