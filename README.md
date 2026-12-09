@@ -83,6 +83,11 @@ went:
 Over time the intervals stretch from days to months, so a few minutes a day
 is all it takes to keep thousands of cards alive.
 
+**Fix cards on the fly** — spot a mistake mid-review? Hit *Edit card* under
+the flashcard, correct it, and keep going: the fix lands in the card, in the
+page it belongs to, and in the rest of your session instantly. On the session
+summary, **Enter** presses *Done*.
+
 **Type-in answers** — want to be quizzed properly instead of just flipping
 cards? Turn on *type answers* globally, per deck, or for a single card, and
 you'll have to write the answer out. Muscle memory included.
@@ -124,10 +129,13 @@ Watch the due pile shrink as your intervals stretch.
 Flashy replaces the classic "deck list" with something better:
 
 - **Folders and pages** — nest knowledge the way you think about it
-- **A real page editor** — pages are documents, not card lists. Write in
-  Markdown with a formatting toolbar (bold, headings, lists, quotes, code,
-  links, dividers), hit *Preview* to see it rendered, and everything
-  auto-saves as you type
+- **A block editor that feels like Anytype or RemNote.** Pages are living
+  documents made of blocks — press **Enter** to split, **Backspace** to merge,
+  type `# `, `- `, `1. `, `> ` or `[] ` for instant headings, lists, quotes
+  and to-dos, or press **/** on an empty block for the full block menu
+  (headings, lists, to-dos, quotes, code, dividers, flashcards, clozes).
+  Grab a block's handle to drag it anywhere, tick to-do checkboxes right in
+  the page, and everything auto-saves as you type
 - **Markdown, HTML, CSS & JavaScript — auto-detected.** Plain text is
   Markdown; a raw HTML block is rendered live in a sandboxed frame, so
   `<style>` and `<script>` inside it actually run (safely isolated from the

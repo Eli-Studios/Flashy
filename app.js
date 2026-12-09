@@ -1306,49 +1306,114 @@ function syncPageCards(page, text) {
   return { total: parsed.length, added: fresh.length };
 }
 
-function docReplace(ta, start, end, insert, selStart, selEnd) {
-  ta.value = ta.value.slice(0, start) + insert + ta.value.slice(end);
-  ta.selectionStart = selStart ?? start + insert.length;
-  ta.selectionEnd = selEnd ?? ta.selectionStart;
-  ta.dispatchEvent(new Event("input", { bubbles: true }));
-  ta.focus();
+/* =====================================================================
+   Block editor — Anytype/RemNote-style editing over the line-based
+   document model. `page.content` stays a plain markdown-ish string, so
+   card extraction, previews and imports keep working unchanged.
+   ===================================================================== */
+
+function docBlockPrefix(bt, num) {
+  if (bt === "h1") return "# ";
+  if (bt === "h2") return "## ";
+  if (bt === "h3") return "### ";
+  if (bt === "quote") return "> ";
+  if (bt === "todo") return "- [ ] ";
+  if (bt === "ul") return "- ";
+  if (bt === "ol") return `${num || 1}. `;
+  return "";
 }
 
-function docToolbarCmd(ta, cmd) {
-  const s = ta.selectionStart;
-  const e = ta.selectionEnd;
-  const sel = ta.value.slice(s, e);
-  const wrap = (pre, post, placeholder) => {
-    const inner = sel || placeholder;
-    docReplace(ta, s, e, pre + inner + post, s + pre.length, s + pre.length + inner.length);
-  };
-  const linePrefix = (prefix, numbered) => {
-    const ls = ta.value.lastIndexOf("\n", s - 1) + 1;
-    let le = ta.value.indexOf("\n", e);
-    if (le === -1) le = ta.value.length;
-    let n = 1;
-    const lines = ta.value.slice(ls, le).split("\n").map((l) => {
-      const stripped = l.replace(/^(\s*)(?:[-*]|\d+[.)]|#{1,3}|>\s?)\s+/, "$1");
-      return numbered ? `${prefix.replace("#", String(n++))}${stripped}` : `${prefix}${stripped}`;
-    });
-    docReplace(ta, ls, le, lines.join("\n"), ls, ls + lines.join("\n").length);
-  };
-  switch (cmd) {
-    case "bold": return wrap("**", "**", "bold text");
-    case "italic": return wrap("*", "*", "italic text");
-    case "code": return wrap("`", "`", "code");
-    case "cloze": return wrap("{{", "}}", "cloze deletion");
-    case "link": return wrap("[", "](https://example.com)", "link text");
-    case "h1": return linePrefix("# ");
-    case "h2": return linePrefix("## ");
-    case "h3": return linePrefix("### ");
-    case "ul": return linePrefix("- ");
-    case "ol": return linePrefix("#. ", true);
-    case "quote": return linePrefix("> ");
-    case "card": return wrap("", " >> ", "answer");
-    case "hr": return wrap("\n---\n", "", "");
-  }
+function docBtypeOf(raw) {
+  if (/^###\s/.test(raw)) return "h3";
+  if (/^##\s/.test(raw)) return "h2";
+  if (/^#\s/.test(raw)) return "h1";
+  if (/^>\s?/.test(raw)) return "quote";
+  if (/^[-*]\s\[[ xX]\]\s?/.test(raw)) return "todo";
+  if (/^[-*]\s/.test(raw)) return "ul";
+  if (/^\d+[.)]\s/.test(raw)) return "ol";
+  return "p";
 }
+
+function docInnerOf(raw, bt) {
+  if (bt === "todo") return raw.replace(/^[-*]\s\[[ xX]\]\s?/, "");
+  if (bt === "ul") return raw.replace(/^[-*]\s/, "");
+  if (bt === "ol") return raw.replace(/^\d+[.)]\s/, "");
+  if (bt === "quote") return raw.replace(/^>\s?/, "");
+  if (bt === "h1") return raw.replace(/^#\s/, "");
+  if (bt === "h2") return raw.replace(/^##\s/, "");
+  if (bt === "h3") return raw.replace(/^###\s/, "");
+  return raw;
+}
+
+/* serialize a contenteditable block DOM back to markdown text */
+function domToMd(root) {
+  const walk = (n) => {
+    if (n.nodeType === 3) return n.data.replace(/\u00a0/g, " ");
+    if (n.nodeType !== 1) return "";
+    const kids = () => [...n.childNodes].map(walk).join("");
+    switch (n.tagName) {
+      case "BR": return " ";
+      case "B":
+      case "STRONG": { const s = kids(); return s ? `**${s}**` : ""; }
+      case "I":
+      case "EM": { const s = kids(); return s ? `*${s}*` : ""; }
+      case "S":
+      case "STRIKE":
+      case "DEL": { const s = kids(); return s ? `~~${s}~~` : ""; }
+      case "CODE": { const s = kids(); return s ? `\`${s}\`` : ""; }
+      case "A": { const s = kids(); return `[${s}](${n.getAttribute("href") || ""})`; }
+      case "DIV":
+      case "P": return kids();
+      default: return kids();
+    }
+  };
+  return [...root.childNodes].map(walk).join("").replace(/\s+/g, " ").trim();
+}
+
+function docPlaceCaret(el, where) {
+  const r = document.createRange();
+  r.selectNodeContents(el);
+  r.collapse(where !== "start");
+  const s = window.getSelection();
+  s.removeAllRanges();
+  s.addRange(r);
+}
+
+function docCaretAt(el, where) {
+  const sel = window.getSelection();
+  if (!sel || !sel.isCollapsed || !sel.rangeCount) return false;
+  const r = sel.getRangeAt(0);
+  const probe = document.createRange();
+  probe.selectNodeContents(el);
+  if (where === "start") probe.setEnd(r.startContainer, r.startOffset);
+  else probe.setStart(r.endContainer, r.endOffset);
+  return probe.toString().length === 0;
+}
+
+const DOC_SHORTCUTS = [
+  [/^###\s/, "h3"],
+  [/^##\s/, "h2"],
+  [/^#\s/, "h1"],
+  [/^[-*]\s\[[xX ]\]\s?/, "todo"],
+  [/^[-*]\s/, "ul"],
+  [/^\d+[.)]\s/, "ol"],
+  [/^>\s/, "quote"],
+];
+
+const DOC_SLASH_ITEMS = [
+  ["p", "Text", "Plain paragraph"],
+  ["h1", "Heading 1", "Big section title"],
+  ["h2", "Heading 2", "Section title"],
+  ["h3", "Heading 3", "Small title"],
+  ["ul", "Bullet list", "- item"],
+  ["ol", "Numbered list", "1. item"],
+  ["todo", "To-do", "Checkbox item"],
+  ["quote", "Quote", "> quotation"],
+  ["code", "Code block", "Fenced code"],
+  ["hr", "Divider", "Horizontal rule"],
+  ["card", "Flashcard", "Question >> Answer"],
+  ["cloze", "Cloze", "{{deletion}}"],
+];
 
 function renderPage(main, page) {
   if (typeof page.content !== "string") page.content = "";
@@ -1396,57 +1461,203 @@ function renderPage(main, page) {
             <button class="doc-btn" data-cmd="h3" title="Heading 3">H3</button>
             <button class="doc-btn" data-cmd="ul" title="Bullet list">\u2022 List</button>
             <button class="doc-btn" data-cmd="ol" title="Numbered list">1. List</button>
+            <button class="doc-btn" data-cmd="todo" title="To-do">\u2610</button>
             <button class="doc-btn" data-cmd="quote" title="Quote">\u201c\u201d</button>
             <button class="doc-btn" data-cmd="code" title="Inline code">&lt;/&gt;</button>
             <button class="doc-btn" data-cmd="link" title="Link">Link</button>
-            <button class="doc-btn" data-cmd="hr" title="Divider">\u2500\u2500</button>
             <button class="doc-btn" data-cmd="cloze" title="Cloze deletion">{{...}}</button>
             <button class="doc-btn" data-cmd="card" title="Flashcard: question &gt;&gt; answer">&gt;&gt;</button>
+            <button class="doc-btn" data-cmd="hr" title="Divider">\u2500\u2500</button>
           </div>
           <span class="doc-status" id="doc-status">Saved</span>
         </div>
-        <textarea class="doc-text" id="doc-text" spellcheck="true" placeholder="Write your page in Markdown \u2014 headings, lists, **bold**, links, code. A line like &#39;Question &gt;&gt; Answer&#39; becomes a flashcard, {{spans}} become cloze deletions. Raw HTML with CSS and JavaScript is auto-detected and rendered."></textarea>
+        <div class="doc-surface" id="doc-surface"></div>
         <div class="doc-preview" id="doc-preview" hidden></div>
       </div>
 
-      <details class="doc-cards" ${cards.length ? "" : "hidden"}>
-        <summary id="doc-cards-summary">${cards.length} card${cards.length === 1 ? "" : "s"} from this page</summary>
+      <div class="doc-cards open" hidden>
+        <button type="button" class="doc-cards-head" id="doc-cards-head" aria-expanded="true">
+          <span class="doc-cards-chevron" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                 stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          </span>
+          <span id="doc-cards-count"></span>
+          <span class="doc-cards-hint">click a card to jump to it in the editor</span>
+        </button>
         <div class="card-list" id="doc-card-list"></div>
-      </details>
+      </div>
     </div>`;
 
-  const ta = $("#doc-text", main);
+  const surface = $("#doc-surface", main);
   const preview = $("#doc-preview", main);
   const status = $("#doc-status", main);
-  ta.value = page.content;
+  let lines = page.content.split("\n");
+  if (!lines.length) lines = [""];
   let saveTimer = null;
+  let slash = null; /* { wrap, menu } */
+  let dragRange = null;
+  let lastTxt = null;
 
-  const refreshCards = () => {
-    const cs = nodeCards(page.id);
-    const nn = cs.filter((c) => isDue(c) || isNew(c)).length;
-    const as = cs.length > 0 && nn === 0;
-    $("#doc-subtitle", main).textContent = `${cs.length} card${
-      cs.length === 1 ? "" : "s"
-    } \u00b7 ${as ? "all studied" : `${nn} to study`}`;
-    const details = $(".doc-cards", main);
-    details.hidden = !cs.length;
-    $("#doc-cards-summary", main).textContent = `${cs.length} card${
-      cs.length === 1 ? "" : "s"
-    } from this page`;
-    const list = $("#doc-card-list", main);
-    list.innerHTML = "";
-    for (const card of cs) {
-      const st = cardStatus(card);
-      const row = document.createElement("div");
-      row.className = "card-row";
-      row.innerHTML = `<span class="front">${renderSide(card.front)}</span>` +
-        `<span class="due-tag ${st.cls}">${st.label}</span>`;
-      list.appendChild(row);
+  /* ---------- block model ---------- */
+
+  const btypeOfWrap = (wrap) => wrap.dataset.btype || "p";
+  const prefixOf = (wrap) =>
+    docBlockPrefix(btypeOfWrap(wrap), wrap.dataset.num);
+
+  function computeBlocks() {
+    const blocks = [];
+    let i = 0;
+    while (i < lines.length) {
+      const L = lines[i];
+      if (/^\s*```/.test(L)) {
+        const start = i;
+        i++;
+        while (i < lines.length && !/^\s*```/.test(lines[i])) i++;
+        if (i < lines.length) i++;
+        blocks.push({ kind: "code", start, end: i, lang: (/^\s*```(\S*)/.exec(L) || [])[1] || "" });
+        continue;
+      }
+      if (/^\s*<[a-zA-Z!]/.test(L)) {
+        const first = (L.match(/<([a-zA-Z][a-zA-Z0-9-]*)/) || [])[1];
+        const closeRe = first ? new RegExp(`</\\s*${first}\\s*>`) : null;
+        const start = i;
+        i++;
+        while (i < lines.length && !(closeRe && closeRe.test(lines[i]))) i++;
+        if (i < lines.length) i++;
+        blocks.push({ kind: "html", start, end: i });
+        continue;
+      }
+      const bt = docBtypeOf(L);
+      blocks.push({
+        kind: "md",
+        start: i,
+        end: i + 1,
+        btype: bt,
+        num: bt === "ol" ? (L.match(/^\d+/) || ["1"])[0] : "",
+        done: bt === "todo" ? (/\[\s*[xX]\s*\]/.test(L) ? "1" : "") : "",
+      });
+      i++;
     }
-    const bs = $("#btn-study", main);
-    bs.disabled = !cs.length;
-    bs.textContent = as ? "\ud83d\udd01 Study again" : "\u25b6 Study";
-  };
+    return blocks;
+  }
+
+  function rawGroupText(b) {
+    if (b.kind === "code") {
+      const innerEnd = /^\s*```/.test(lines[b.end - 1]) && b.end - b.start > 1 ? b.end - 1 : b.end;
+      return lines.slice(b.start + 1, innerEnd).join("\n");
+    }
+    return lines.slice(b.start, b.end).join("\n");
+  }
+
+  function writeRawGroup(wrap, text) {
+    const start = +wrap.dataset.start;
+    const end = +wrap.dataset.end;
+    const inner = String(text ?? "").replace(/\n+$/, "");
+    if (wrap.dataset.kind === "code") {
+      const lang = (/^\s*```(\S*)/.exec(lines[start]) || [])[1] || "";
+      const seg = ["```" + lang, ...inner.split("\n"), "```"];
+      lines.splice(start, end - start, ...seg);
+    } else {
+      lines.splice(start, end - start, ...inner.split("\n"));
+    }
+  }
+
+  /* ---------- rendering ---------- */
+
+  const GRIP_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/>
+      <circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/>
+      <circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/>
+    </svg>`;
+  const CHECK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"
+      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5l5 5 10-11"/></svg>`;
+
+  function buildBlockEl(b, first) {
+    const wrap = document.createElement("div");
+    wrap.className = "doc-block";
+    wrap.dataset.kind = b.kind;
+    wrap.dataset.start = String(b.start);
+    wrap.dataset.end = String(b.end);
+    if (b.kind === "md") {
+      wrap.dataset.btype = b.btype;
+      if (b.num) wrap.dataset.num = b.num;
+      if (b.btype === "todo") wrap.dataset.done = b.done || "";
+    } else if (b.lang) {
+      wrap.dataset.lang = b.lang;
+    }
+
+    const gutter = document.createElement("div");
+    gutter.className = "doc-gutter";
+    gutter.innerHTML =
+      `<button type="button" class="doc-grip" draggable="true" title="Drag to move block"
+           aria-label="Drag to move block">${GRIP_SVG}</button>` +
+      `<button type="button" class="doc-plus" title="Insert block below"
+           aria-label="Insert block below">
+         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+             stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+       </button>` +
+      (b.lang ? `<span class="doc-lang">${esc(b.lang)}</span>` : "");
+    wrap.appendChild(gutter);
+
+    const txt = document.createElement("div");
+    txt.className = "doc-block-text" + (b.kind === "md" ? "" : " doc-raw");
+    txt.contentEditable = "true";
+    txt.dataset.start = String(b.start);
+    txt.setAttribute("role", "textbox");
+    if (first && b.kind === "md") txt.dataset.ph = "Write, press / for blocks\u2026";
+    if (b.kind === "md") {
+      if (b.btype === "todo") {
+        const check = document.createElement("button");
+        check.type = "button";
+        check.className = "doc-check";
+        check.title = "Toggle to-do";
+        check.setAttribute("aria-label", "Toggle to-do");
+        check.innerHTML = CHECK_SVG;
+        wrap.appendChild(check);
+        wrap.classList.toggle("done", !!b.done);
+      }
+      txt.innerHTML = mdInline(docInnerOf(lines[b.start], b.btype));
+    } else {
+      txt.textContent = rawGroupText(b);
+    }
+    wrap.appendChild(txt);
+    return wrap;
+  }
+
+  function renderBlocks(focus) {
+    closeSlash(false);
+    surface.innerHTML = "";
+    const blocks = computeBlocks();
+    if (!blocks.length) lines = [""], blocks.push(computeBlocks()[0]);
+    blocks.forEach((b, i) => surface.appendChild(buildBlockEl(b, i === 0)));
+    if (focus) {
+      const el = surface.querySelector(`.doc-block-text[data-start="${focus.line}"]`);
+      if (el) {
+        docPlaceCaret(el, focus.pos === "start" ? "start" : "end");
+        lastTxt = el;
+      }
+    }
+  }
+
+  function normalizeBlock(wrap) {
+    if (!wrap || !wrap.isConnected) return;
+    const txt = wrap.querySelector(".doc-block-text");
+    if (!txt) return;
+    if (wrap.dataset.kind === "md") {
+      txt.innerHTML = mdInline(
+        docInnerOf(lines[+wrap.dataset.start] ?? "", btypeOfWrap(wrap))
+      );
+    } else {
+      txt.textContent = rawGroupText({
+        kind: wrap.dataset.kind,
+        start: +wrap.dataset.start,
+        end: +wrap.dataset.end,
+        lang: wrap.dataset.lang,
+      });
+    }
+  }
+
+  /* ---------- saving ---------- */
 
   const queueSave = () => {
     status.textContent = "Editing\u2026";
@@ -1459,22 +1670,531 @@ function renderPage(main, page) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
-    page.content = ta.value;
-    syncPageCards(page, ta.value);
+    closeSlash(true);
+    page.content = lines.join("\n");
+    syncPageCards(page, page.content);
     save();
     status.textContent = "Saved";
     refreshCards();
   }
   window.__docFlush = flushDoc;
 
-  ta.addEventListener("input", queueSave);
-  ta.addEventListener("blur", () => {
-    if (saveTimer) flushDoc();
+  /* ---------- slash menu ---------- */
+
+  function closeSlash(strip) {
+    if (!slash) return;
+    const { wrap, menu } = slash;
+    slash = null;
+    menu.remove();
+    if (strip) {
+      const txt = wrap.querySelector(".doc-block-text");
+      const t = domToMd(txt);
+      if (t.startsWith("/")) {
+        const rest = t.replace(/^\/\S*\s?/, "");
+        lines[+wrap.dataset.start] = prefixOf(wrap) + rest;
+        txt.innerHTML = mdInline(rest);
+      }
+    }
+  }
+
+  function openSlash(wrap) {
+    closeSlash(false);
+    const menu = document.createElement("div");
+    menu.className = "doc-slash";
+    wrap.appendChild(menu);
+    slash = { wrap, menu };
+    updateSlash();
+  }
+
+  function updateSlash() {
+    if (!slash) return;
+    const txt = slash.wrap.querySelector(".doc-block-text");
+    const t = domToMd(txt);
+    if (!t.startsWith("/")) {
+      closeSlash(false);
+      return;
+    }
+    const q = t.slice(1).trim().toLowerCase();
+    const items = DOC_SLASH_ITEMS.filter(
+      ([label, , hint]) => !q || label.toLowerCase().includes(q) || hint.toLowerCase().includes(q)
+    );
+    slash.menu.innerHTML = items.length
+      ? items
+          .map(
+            ([key, label, hint], i) =>
+              `<button type="button" class="doc-slash-item${i === 0 ? " sel" : ""}"
+                   data-slash="${key}"><span>${label}</span><em>${hint}</em></button>`
+          )
+          .join("")
+      : `<div class="doc-slash-empty">No matching blocks</div>`;
+  }
+
+  function applySlash(key) {
+    if (!slash) return;
+    const wrap = slash.wrap;
+    const start = +wrap.dataset.start;
+    closeSlash(false);
+    const txt = wrap.querySelector(".doc-block-text");
+    if (key === "hr") {
+      lines.splice(start, 1, "---", "");
+      renderBlocks({ line: start + 1, pos: "end" });
+    } else if (key === "code") {
+      const inner = domToMd(txt).replace(/^\/\S*\s?/, "");
+      lines.splice(start, 1, "```", inner, "```");
+      renderBlocks({ line: start + 1, pos: "end" });
+    } else if (key === "card") {
+      lines[start] = "Question >> Answer";
+      renderBlocks({ line: start, pos: "end" });
+    } else if (key === "cloze") {
+      lines[start] = "{{...}}";
+      renderBlocks({ line: start + 1, pos: "end" });
+    } else {
+      lines[start] = docBlockPrefix(key) + "";
+      renderBlocks({ line: start, pos: "end" });
+    }
+    queueSave();
+  }
+
+  /* ---------- editing operations ---------- */
+
+  function onBlockInput(txt) {
+    const wrap = txt.closest(".doc-block");
+    if (wrap.dataset.kind !== "md") {
+      writeRawGroup(wrap, txt.innerText);
+      queueSave();
+      return;
+    }
+    const start = +wrap.dataset.start;
+    const inner = domToMd(txt);
+
+    /* markdown shortcuts: "# ", "- ", "1. ", "> ", "[] " … */
+    for (const [re, nb] of DOC_SHORTCUTS) {
+      if (re.test(inner)) {
+        const rest = inner.replace(re, "");
+        wrap.dataset.btype = nb;
+        wrap.dataset.num = nb === "ol" ? "1" : "";
+        delete wrap.dataset.done;
+        const check = wrap.querySelector(".doc-check");
+        if (nb === "todo" && !check) {
+          const c = document.createElement("button");
+          c.type = "button";
+          c.className = "doc-check";
+          c.title = "Toggle to-do";
+          c.innerHTML = CHECK_SVG;
+          wrap.insertBefore(c, txt);
+        } else if (nb !== "todo" && check) {
+          check.remove();
+        }
+        lines[start] = docBlockPrefix(nb) + rest;
+        txt.innerHTML = mdInline(rest);
+        docPlaceCaret(txt, "start");
+        queueSave();
+        return;
+      }
+    }
+
+    lines[start] = prefixOf(wrap) + inner;
+    if (inner.startsWith("/")) {
+      if (!slash) openSlash(wrap);
+      else updateSlash();
+    } else if (slash) {
+      closeSlash(false);
+    }
+    queueSave();
+  }
+
+  function convertBlock(wrap, nb, num) {
+    const start = +wrap.dataset.start;
+    const txt = wrap.querySelector(".doc-block-text");
+    const inner = domToMd(txt);
+    wrap.dataset.btype = nb;
+    if (num) wrap.dataset.num = num;
+    else delete wrap.dataset.num;
+    lines[start] = docBlockPrefix(nb, num) + inner;
+    txt.innerHTML = mdInline(inner);
+    docPlaceCaret(txt, "end");
+    queueSave();
+  }
+
+  function splitBlock(txt, wrap) {
+    const start = +wrap.dataset.start;
+    const bt = btypeOfWrap(wrap);
+    const sel = window.getSelection();
+    if (!sel.rangeCount) return;
+    const r = sel.getRangeAt(0);
+    const inner = domToMd(txt);
+
+    /* Enter on an empty list item: leave the list (RemNote behaviour) */
+    if (!inner && (bt === "ul" || bt === "ol" || bt === "todo")) {
+      lines[start] = "";
+      renderBlocks({ line: start, pos: "start" });
+      queueSave();
+      return;
+    }
+
+    const atStart = docCaretAt(txt, "start");
+    const atEnd = docCaretAt(txt, "end");
+    const prefix = prefixOf(wrap);
+
+    if (atStart && inner) {
+      /* new empty block above */
+      lines.splice(start, 0, prefixOf(wrap));
+      renderBlocks({ line: start, pos: "start" });
+      queueSave();
+      return;
+    }
+
+    let right = "";
+    if (!atEnd && txt.lastChild) {
+      const after = document.createRange();
+      after.setStart(r.endContainer, r.endOffset);
+      after.setEndAfter(txt.lastChild);
+      right = domToMd(after.extractContents());
+    }
+    const left = domToMd(txt);
+    lines[start] = prefix + left;
+    const cont = bt === "ul" || bt === "ol" || bt === "todo" ? prefix : "";
+    lines.splice(start + 1, 0, cont + right);
+    renderBlocks({ line: start + 1, pos: "start" });
+    queueSave();
+  }
+
+  function mergeBackward(txt, wrap) {
+    const start = +wrap.dataset.start;
+    const bt = btypeOfWrap(wrap);
+    const inner = domToMd(txt);
+    const prev = wrap.previousElementSibling;
+
+    if (!inner && bt !== "p") {
+      lines[start] = "";
+      wrap.dataset.btype = "p";
+      delete wrap.dataset.num;
+      renderBlocks({ line: start, pos: "start" });
+      return;
+    }
+    if (bt !== "p") {
+      lines[start] = inner; /* drop the prefix, become plain text */
+      wrap.dataset.btype = "p";
+      delete wrap.dataset.num;
+      delete wrap.dataset.done;
+      const check = wrap.querySelector(".doc-check");
+      if (check) check.remove();
+      txt.innerHTML = mdInline(inner);
+      docPlaceCaret(txt, "start");
+      queueSave();
+      return;
+    }
+    if (!prev || !prev.classList.contains("doc-block")) return;
+    if (prev.dataset.kind !== "md") {
+      const pt = prev.querySelector(".doc-block-text");
+      docPlaceCaret(pt, "end");
+      return;
+    }
+    const prevStart = +prev.dataset.start;
+    lines[prevStart] = (lines[prevStart] ?? "") + inner;
+    lines.splice(start, 1);
+    renderBlocks({ line: prevStart, pos: "end" });
+    queueSave();
+  }
+
+  function wrapSelection(txt, pre, post) {
+    const sel = window.getSelection();
+    let s = "";
+    if (sel && sel.rangeCount) {
+      const r = sel.getRangeAt(0);
+      if (txt.contains(r.commonAncestorContainer)) s = r.toString();
+    }
+    if (!s) s = "text";
+    document.execCommand("insertText", false, pre + s + post);
+    normalizeBlock(txt.closest(".doc-block"));
+    docPlaceCaret(txt, "end");
+    queueSave();
+  }
+
+  function docBlockCmd(cmd) {
+    const txt =
+      lastTxt && lastTxt.isConnected
+        ? lastTxt
+        : surface.querySelector(".doc-block-text");
+    if (!txt) return;
+    const wrap = txt.closest(".doc-block");
+    const start = +wrap.dataset.start;
+    const bt = btypeOfWrap(wrap);
+    const inner = domToMd(txt);
+    const save_ = () => {
+      queueSave();
+    };
+    switch (cmd) {
+      case "bold":
+        document.execCommand("bold");
+        save_();
+        return;
+      case "italic":
+        document.execCommand("italic");
+        save_();
+        return;
+      case "code":
+        wrapSelection(txt, "`", "`");
+        return;
+      case "cloze":
+        wrapSelection(txt, "{{", "}}");
+        return;
+      case "link":
+        wrapSelection(txt, "[", "](https://example.com)");
+        return;
+      case "h1":
+      case "h2":
+      case "h3":
+      case "ul":
+      case "quote":
+      case "todo":
+        convertBlock(wrap, cmd);
+        return;
+      case "ol":
+        convertBlock(wrap, "ol", "1");
+        return;
+      case "card": {
+        lines[start] =
+          prefixOf(wrap) + (inner && !inner.endsWith(" >> ") ? `${inner} >> ` : inner || "Question >> ");
+        renderBlocks({ line: start, pos: "end" });
+        save_();
+        return;
+      }
+      case "hr":
+        lines.splice(start + 1, 0, "---", "");
+        renderBlocks({ line: start, pos: "end" });
+        save_();
+        return;
+    }
+  }
+
+  /* ---------- events ---------- */
+
+  surface.addEventListener("focusin", (e) => {
+    const txt = e.target.closest?.(".doc-block-text");
+    if (txt) lastTxt = txt;
   });
+
+  surface.addEventListener("blur", (e) => {
+    const txt = e.target.closest?.(".doc-block-text");
+    if (txt && !surface.contains(e.relatedTarget)) {
+      normalizeBlock(txt.closest(".doc-block"));
+      queueSave();
+    }
+    if (slash && !slash.menu.contains(e.relatedTarget)) closeSlash(true);
+  }, true);
+
+  surface.addEventListener("input", (e) => {
+    const txt = e.target.closest?.(".doc-block-text");
+    if (txt) onBlockInput(txt);
+  });
+
+  surface.addEventListener("paste", (e) => {
+    const txt = e.target.closest?.(".doc-block-text");
+    if (!txt) return;
+    e.preventDefault();
+    const text = (e.clipboardData || window.clipboardData).getData("text/plain");
+    if (!text) return;
+    const wrap = txt.closest(".doc-block");
+    if (text.includes("\n") && wrap.dataset.kind === "md") {
+      /* multi-line paste becomes several blocks (Anytype behaviour) */
+      const start = +wrap.dataset.start;
+      const inner = domToMd(txt);
+      const bt = btypeOfWrap(wrap);
+      lines[start] = prefixOf(wrap) + inner;
+      const pasted = text.split("\n").map((l) => l.replace(/\s+$/, "")).filter((l, i, a) => l !== "" || (i > 0 && a[i - 1] !== ""));
+      lines.splice(start + 1, 0, ...pasted);
+      renderBlocks({ line: start + 1, pos: "end" });
+      queueSave();
+    } else {
+      document.execCommand("insertText", false, text);
+    }
+  });
+
+  surface.addEventListener("keydown", (e) => {
+    const txt = e.target.closest?.(".doc-block-text");
+    if (!txt) return;
+    const wrap = txt.closest(".doc-block");
+
+    if (slash) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const items = [...slash.menu.querySelectorAll(".doc-slash-item")];
+        if (!items.length) return;
+        let i = items.findIndex((el) => el.classList.contains("sel"));
+        i = e.key === "ArrowDown" ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+        items.forEach((el, k) => el.classList.toggle("sel", k === i));
+        items[i].scrollIntoView({ block: "nearest" });
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        const sel = slash.menu.querySelector(".doc-slash-item.sel") ||
+          slash.menu.querySelector(".doc-slash-item");
+        if (sel) applySlash(sel.dataset.slash);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeSlash(true);
+        return;
+      }
+    }
+
+    if (e.key === "Enter" && !e.shiftKey) {
+      if (wrap.dataset.kind === "md") {
+        e.preventDefault();
+        splitBlock(txt, wrap);
+      } else {
+        /* keep raw blocks single-node: insert a plain newline */
+        e.preventDefault();
+        document.execCommand("insertText", false, "\n");
+        writeRawGroup(wrap, txt.innerText);
+        queueSave();
+      }
+      return;
+    }
+
+    if (e.key === "Backspace") {
+      if (wrap.dataset.kind === "md" && docCaretAt(txt, "start")) {
+        e.preventDefault();
+        mergeBackward(txt, wrap);
+      }
+      return;
+    }
+
+    if (e.key === "ArrowUp" && docCaretAt(txt, "start")) {
+      const prev = wrap.previousElementSibling?.querySelector(".doc-block-text");
+      if (prev) {
+        e.preventDefault();
+        docPlaceCaret(prev, "end");
+        lastTxt = prev;
+      }
+      return;
+    }
+    if (e.key === "ArrowDown" && docCaretAt(txt, "end")) {
+      const next = wrap.nextElementSibling?.querySelector(".doc-block-text");
+      if (next) {
+        e.preventDefault();
+        docPlaceCaret(next, "start");
+        lastTxt = next;
+      }
+    }
+  });
+
+  surface.addEventListener("click", (e) => {
+    const slashItem = e.target.closest?.(".doc-slash-item");
+    if (slashItem) {
+      applySlash(slashItem.dataset.slash);
+      return;
+    }
+    const check = e.target.closest?.(".doc-check");
+    if (check) {
+      const wrap = check.closest(".doc-block");
+      const start = +wrap.dataset.start;
+      const done = wrap.dataset.done === "1";
+      wrap.dataset.done = done ? "" : "1";
+      wrap.classList.toggle("done", !done);
+      lines[start] = (done ? "- [ ] " : "- [x] ") + docInnerOf(lines[start], "todo");
+      queueSave();
+      return;
+    }
+    if (e.target.closest?.(".doc-plus")) {
+      const wrap = e.target.closest(".doc-block");
+      const at = +wrap.dataset.end;
+      lines.splice(at, 0, "");
+      renderBlocks({ line: at, pos: "start" });
+      queueSave();
+      return;
+    }
+    const block = e.target.closest?.(".doc-block");
+    if (block && !e.target.closest(".doc-gutter")) {
+      const txt = block.querySelector(".doc-block-text");
+      if (txt && window.getSelection().isCollapsed) {
+        txt.focus();
+        lastTxt = txt;
+      }
+    }
+  });
+
+  /* drag & drop block reordering via the grip handle */
+  surface.addEventListener("dragstart", (e) => {
+    const grip = e.target.closest?.(".doc-grip");
+    if (!grip) return;
+    const wrap = grip.closest(".doc-block");
+    dragRange = { start: +wrap.dataset.start, end: +wrap.dataset.end };
+    e.dataTransfer.setData("text/plain", String(dragRange.start));
+    e.dataTransfer.effectAllowed = "move";
+  });
+  surface.addEventListener("dragover", (e) => {
+    if (!dragRange) return;
+    const wrap = e.target.closest?.(".doc-block");
+    if (!wrap) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const r = wrap.getBoundingClientRect();
+    const before = e.clientY < r.top + r.height / 2;
+    $$(".doc-block", surface).forEach((b) =>
+      b.classList.remove("drop-above", "drop-below")
+    );
+    wrap.classList.add(before ? "drop-above" : "drop-below");
+  });
+  surface.addEventListener("drop", (e) => {
+    if (!dragRange) return;
+    const wrap = e.target.closest?.(".doc-block");
+    e.preventDefault();
+    $$(".doc-block", surface).forEach((b) =>
+      b.classList.remove("drop-above", "drop-below")
+    );
+    if (!wrap) {
+      dragRange = null;
+      return;
+    }
+    const before = wrap.classList.contains("drop-above") ||
+      (!wrap.classList.contains("drop-below") &&
+        e.clientY < wrap.getBoundingClientRect().top + wrap.getBoundingClientRect().height / 2);
+    const tStart = +wrap.dataset.start;
+    const tEnd = +wrap.dataset.end;
+    const seg = lines.splice(dragRange.start, dragRange.end - dragRange.start);
+    const len = dragRange.end - dragRange.start;
+    const shift = (v) => (v > dragRange.start ? v - len : v);
+    const insertAt = before ? shift(tStart) : shift(tEnd);
+    lines.splice(insertAt, 0, ...seg);
+    dragRange = null;
+    renderBlocks();
+    queueSave();
+  });
+  surface.addEventListener("dragend", () => {
+    dragRange = null;
+    $$(".doc-block", surface).forEach((b) =>
+      b.classList.remove("drop-above", "drop-below")
+    );
+  });
+
+  /* clicking empty space below the last block appends one */
+  surface.addEventListener("mousedown", (e) => {
+    if (e.target !== surface) return;
+    e.preventDefault();
+    const last = surface.lastElementChild;
+    if (last && last.dataset.kind === "md" && !domToMd(last.querySelector(".doc-block-text"))) {
+      const txt = last.querySelector(".doc-block-text");
+      txt.focus();
+      docPlaceCaret(txt, "end");
+      lastTxt = txt;
+    } else {
+      lines.push("");
+      renderBlocks({ line: lines.length - 1, pos: "start" });
+      queueSave();
+    }
+  });
+
+  renderBlocks();
+
+  /* ---------- toolbar & tabs ---------- */
 
   for (const b of $$("#doc-tools .doc-btn", main)) {
     b.addEventListener("mousedown", (e) => e.preventDefault());
-    b.addEventListener("click", () => docToolbarCmd(ta, b.dataset.cmd));
+    b.addEventListener("click", () => docBlockCmd(b.dataset.cmd));
   }
 
   const setMode = (m) => {
@@ -1482,7 +2202,7 @@ function renderPage(main, page) {
     $("#doc-tab-write", main).classList.toggle("active", write);
     $("#doc-tab-preview", main).classList.toggle("active", !write);
     $("#doc-tools", main).style.display = write ? "" : "none";
-    ta.hidden = !write;
+    surface.hidden = !write;
     preview.hidden = write;
   };
   $("#doc-tab-write", main).onclick = () => setMode("write");
@@ -1491,6 +2211,82 @@ function renderPage(main, page) {
     preview.innerHTML = renderDoc(page.content);
     setMode("preview");
   };
+
+  /* ---------- derived cards panel ---------- */
+
+  let cardsOpen = true;
+  const cardsWrap = $(".doc-cards", main);
+  const cardsHead = $("#doc-cards-head", main);
+  cardsHead.onclick = () => {
+    cardsOpen = !cardsOpen;
+    cardsWrap.classList.toggle("open", cardsOpen);
+    cardsHead.setAttribute("aria-expanded", String(cardsOpen));
+  };
+
+  const findCardLine = (card) => {
+    for (let i = 0; i < lines.length; i++) {
+      if (typeof lines[i] === "string" && lines[i].includes(card.front)) return i;
+    }
+    return -1;
+  };
+
+  const jumpToCard = (card) => {
+    setMode("write");
+    const idx = findCardLine(card);
+    if (idx === -1) {
+      toast("This card is not in the page text (it may be a cloze split)");
+      return;
+    }
+    const el = surface.querySelector(`.doc-block[data-start="${idx}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.remove("flash");
+    void el.offsetWidth;
+    el.classList.add("flash");
+    const txt = el.querySelector(".doc-block-text");
+    txt.focus();
+    docPlaceCaret(txt, "end");
+    lastTxt = txt;
+  };
+
+  const refreshCards = () => {
+    const cs = nodeCards(page.id);
+    const nn = cs.filter((c) => isDue(c) || isNew(c)).length;
+    const as = cs.length > 0 && nn === 0;
+    $("#doc-subtitle", main).textContent = `${cs.length} card${
+      cs.length === 1 ? "" : "s"
+    } \u00b7 ${as ? "all studied" : `${nn} to study`}`;
+    cardsWrap.hidden = !cs.length;
+    $("#doc-cards-count", main).textContent = `${cs.length} card${
+      cs.length === 1 ? "" : "s"
+    } from this page`;
+    const list = $("#doc-card-list", main);
+    list.innerHTML = "";
+    for (const card of cs) {
+      const st = cardStatus(card);
+      const row = document.createElement("div");
+      row.className = "card-row";
+      row.innerHTML =
+        `<button type="button" class="row-jump" title="Show in editor">
+           <span class="front">${renderSide(card.front)}</span>
+           <span class="due-tag ${st.cls}">${st.label}</span>
+         </button>` +
+        `<button type="button" class="row-edit" title="Edit card" aria-label="Edit card">
+           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+             <path d="M4 20h4.5L19.5 9a2.1 2.1 0 0 0-3-3L5.5 17 4 20z"/>
+             <path d="M13.5 6.5l3 3"/>
+           </svg>
+         </button>`;
+      row.querySelector(".row-jump").onclick = () => jumpToCard(card);
+      row.querySelector(".row-edit").onclick = () => editCardDialog(card);
+      list.appendChild(row);
+    }
+    const bs = $("#btn-study", main);
+    bs.disabled = !cs.length;
+    bs.textContent = as ? "\ud83d\udd01 Study again" : "\u25b6 Study";
+  };
+  refreshCards();
 
   bindBack(main);
   bindCrumbs(main);
@@ -1510,9 +2306,29 @@ function renderPage(main, page) {
   };
   $("#btn-rename", main).onclick = () => renameNodeDialog(page);
   $("#btn-delete-node", main).onclick = () => deleteNodeDialog(page);
+
+  /* test hooks */
+  window.__doc.editor = {
+    getLines: () => lines.slice(),
+    setLines: (arr) => {
+      lines = arr.slice();
+      renderBlocks();
+      queueSave();
+    },
+    flush: flushDoc,
+    cmd: docBlockCmd,
+    blocks: () =>
+      [...surface.querySelectorAll(".doc-block")].map((b) => ({
+        kind: b.dataset.kind,
+        btype: b.dataset.btype,
+        start: +b.dataset.start,
+        end: +b.dataset.end,
+      })),
+    jumpToCard,
+  };
 }
 
-window.__doc = { docExtractCards, syncPageCards, renderDoc, docToolbarCmd };
+window.__doc = { docExtractCards, syncPageCards, renderDoc };
 
 /* ---------- Review ---------- */
 
@@ -1586,7 +2402,8 @@ function renderReview(main) {
       </div>
 
       ${!session.flipped && typeOn ? typeRowHtml() : ""}
-      <div style="text-align:center; margin-top:1.25rem;">
+      <div class="review-footer">
+        <button class="btn btn-ghost" id="btn-edit-card">✎ Edit card</button>
         <button class="btn btn-ghost" id="btn-exit">✕ Exit review</button>
       </div>
     </div>`;
@@ -1594,6 +2411,7 @@ function renderReview(main) {
   $("#flashcard", main).onclick = flip;
   bindBack(main);
   $("#btn-exit", main).onclick = exitReview;
+  $("#btn-edit-card", main).onclick = () => editCardDialog(card);
   if (!session.flipped && typeOn) {
     const ti = $("#type-input", main);
     ti.focus();
@@ -2102,6 +2920,85 @@ function renderStats(main) {
   bindBack(main);
 }
 
+function editCardDialog(card) {
+  const isCloze = card.type === "cloze";
+  openModal(`
+    <div class="modal-inner">
+      <h2>Edit card</h2>
+      <p class="subtitle" style="margin:-0.5rem 0 1rem;">
+        Fix it right away — the change applies to this review instantly
+        and is written back into the page it belongs to.
+      </p>
+      <div class="field">
+        <label for="ec-front">${isCloze ? "Text ({{…}} spans stay cloze deletions)" : "Front (question)"}</label>
+        <textarea id="ec-front" rows="2">${esc(card.front)}</textarea>
+      </div>
+      <div class="field">
+        <label for="ec-back">${isCloze ? "Hidden answer" : "Back (answer)"}</label>
+        <textarea id="ec-back" rows="3">${esc(card.back)}</textarea>
+      </div>
+      ${!isCloze ? `
+      <label class="check-row" for="ec-tia" style="margin-bottom:1rem;">
+        <input type="checkbox" id="ec-tia" ${card.typeAnswer ? "checked" : ""} />
+        Type-in answer for this card
+      </label>` : ""}
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="ec-save">Save</button>
+      </div>
+    </div>`);
+  modalForm.dataset.action = "";
+  $("#btn-cancel", modalForm).onclick = () => modal.close();
+  $("#ec-save", modalForm).onclick = () => {
+    const front = $("#ec-front", modalForm).value.trim();
+    const back = $("#ec-back", modalForm).value.trim();
+    if (!front) {
+      toast("The card needs a front");
+      return;
+    }
+    const tia = !isCloze ? $("#ec-tia", modalForm).checked : undefined;
+    applyCardEdit(card, front, back, tia);
+  };
+}
+
+function applyCardEdit(card, front, back, tia) {
+  const oldFront = card.front;
+  const oldBack = card.back;
+  card.front = front;
+  card.back = back;
+  if (tia !== undefined) card.typeAnswer = tia || undefined;
+
+  /* keep the page document in step so the card survives the next sync;
+     matching is best-effort — formatted fronts may not appear verbatim */
+  const page = state.nodes.find((n) => n.id === card.nodeId);
+  if (page && typeof page.content === "string" && page.content.includes(oldFront)) {
+    const ls = page.content.split("\n");
+    for (let i = 0; i < ls.length; i++) {
+      const L = ls[i];
+      if (!L.includes(oldFront)) continue;
+      const m = L.match(/^(.*?)(>>|==|::)(.*)$/);
+      if (m && m[1].includes(oldFront)) {
+        const head = m[1].split(oldFront).join(front);
+        const parts = back.split("\n").map((s) => s.trim()).filter(Boolean);
+        if (parts.length > 1) {
+          ls.splice(i, 1, `${head}${m[2]}`, ...parts.map((s) => `  - ${s}`));
+        } else {
+          ls[i] = `${head}${m[2]} ${parts[0] ?? ""}`;
+        }
+      } else {
+        ls[i] = L.split(oldFront).join(front);
+      }
+      page.content = ls.join("\n");
+      syncPageCards(page, page.content);
+      break;
+    }
+  }
+  save();
+  modal.close();
+  render();
+  toast("Card updated");
+}
+
 function renderSessionEnd(main) {
   const mins = Math.max(1, Math.round((Date.now() - session.startedAt) / MIN));
   const total = session.done;
@@ -2127,11 +3024,22 @@ function exitReview() {
 /* ---------- Keyboard ---------- */
 
 document.addEventListener("keydown", (e) => {
-  if ($("#modal").open) return;
-  const tag = document.activeElement?.tagName;
+  const modal = $("#modal");
+  if (modal.open) return;
+  const ae = document.activeElement;
+  /* ignore leftover focus inside an already-closed dialog */
+  const tag = ae && modal.contains(ae) ? null : ae?.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
-  if (view.name === "review" && session && currentCard()) {
+  if (view.name === "review" && session) {
+    if (!currentCard()) {
+      /* session finished — Enter activates the Done button */
+      if (e.key === "Enter") {
+        e.preventDefault();
+        return exitReview();
+      }
+      return;
+    }
     if (e.key === "Escape") return exitReview();
     if (e.key === " " || e.key === "Enter") {
       e.preventDefault();
@@ -4270,15 +5178,15 @@ async function backupSettingsDialog() {
       <div class="field" style="margin-top:0.5rem;">
         <label for="backup-auto-num">Auto-backup interval</label>
         <div style="display:flex;gap:0.5rem;">
-          <input id="backup-auto-num" type="number" min="1" value="${split.value}"
-                 style="flex:1;" />
+          <input id="backup-auto-num" type="number" min="1" step="1" inputmode="numeric"
+                 autocomplete="off" value="${split.value}" style="flex:1;" />
           <select id="backup-auto-unit">
             ${BACKUP_UNITS.map(
               ([name]) => `<option value="${name}" ${name === split.unit ? "selected" : ""}>${name}</option>`
             ).join("")}
           </select>
         </div>
-        <p class="hint" style="margin:0.35rem 0 0;">
+        <p class="hint" id="backup-auto-preview" style="margin:0.35rem 0 0;">
           Writes a backup into your Flashy folder at this interval while Flashy is open.
         </p>
       </div>
@@ -4319,25 +5227,65 @@ async function backupSettingsDialog() {
   const autoBox = $("#backup-auto", modalForm);
   const autoNum = $("#backup-auto-num", modalForm);
   const autoUnit = $("#backup-auto-unit", modalForm);
-  const syncAuto = () => {
-    const f = (BACKUP_UNITS.find(([n]) => n === autoUnit.value) || BACKUP_UNITS[0])[1];
-    state.autoBackup.seconds = autoBackupClamp(Number(autoNum.value) * f);
+  const preview = $("#backup-auto-preview", modalForm);
+
+  const unitFactor = () =>
+    (BACKUP_UNITS.find(([n]) => n === autoUnit.value) || BACKUP_UNITS[0])[1];
+
+  /* read the interval without fighting the user mid-typing: an empty or
+     half-typed field keeps the previous value instead of slamming to 5 s */
+  const readInterval = () => {
+    if (autoNum.value === "") return null;
+    const v = Number(autoNum.value);
+    if (!Number.isFinite(v)) return null;
+    return autoBackupClamp(Math.round(v * unitFactor()));
+  };
+
+  const updatePreview = () => {
+    const s = readInterval() ?? state.autoBackup.seconds;
+    const sp = autoBackupSplit(s);
+    const noun = sp.value === 1 ? sp.unit.slice(0, -1) : sp.unit;
+    preview.textContent =
+      `Backs up every ${sp.value} ${noun} into your Flashy folder while Flashy is open.`;
+  };
+
+  const applyInterval = () => {
+    const s = readInterval();
+    if (s === null) return;
+    state.autoBackup.seconds = s;
     save();
     autoBackupRestart();
+    updatePreview();
   };
+
+  /* live updates on every keystroke/spin, plus change for pickers */
+  autoNum.addEventListener("input", applyInterval);
+  autoNum.addEventListener("change", applyInterval);
+  autoNum.addEventListener("blur", () => {
+    /* normalize the field back to a clean stored value */
+    const sp = autoBackupSplit(state.autoBackup.seconds);
+    const f = unitFactor();
+    if (sp.unit === autoUnit.value) autoNum.value = state.autoBackup.seconds / f;
+    else {
+      autoNum.value = sp.value;
+      autoUnit.value = sp.unit;
+    }
+  });
+  autoUnit.addEventListener("change", () => {
+    const s = readInterval();
+    if (s !== null) {
+      state.autoBackup.seconds = s;
+      save();
+      autoBackupRestart();
+    }
+    updatePreview();
+  });
   autoBox.addEventListener("change", () => {
     state.autoBackup.enabled = autoBox.checked;
     save();
     autoBackupRestart();
   });
-  autoNum.addEventListener("change", () => {
-    const f = (BACKUP_UNITS.find(([n]) => n === autoUnit.value) || BACKUP_UNITS[0])[1];
-    state.autoBackup.seconds = autoBackupClamp(Number(autoNum.value) * f);
-    autoNum.value = state.autoBackup.seconds / f;
-    save();
-    autoBackupRestart();
-  });
-  autoUnit.addEventListener("change", syncAuto);
+  updatePreview();
 }
 
 window.__backup = { backupData, applyBackup, restoreFromFile, autoBackupRun, autoBackupRestart };
