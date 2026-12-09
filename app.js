@@ -1605,14 +1605,14 @@ function renderPage(main, page) {
   let cardsViewOpen = false; /* the cards view starts hidden while writing */
 
   /* render the collapsible cards view: collapsed by default in Write mode,
-     always expanded in Preview mode (there it IS the page content) */
+     expanded when entering Preview — but collapsible in BOTH modes */
   function refreshCardsView() {
     const cs = nodeCards(page.id);
     cardsView.hidden = writeMode && !cs.length;
     $("#doc-cards-view-count", main).textContent = `${cs.length} card${
       cs.length === 1 ? "" : "s"
     }`;
-    const open = writeMode ? cardsViewOpen : true;
+    const open = cardsViewOpen;
     cardsView.classList.toggle("open", open);
     cardsViewHead.setAttribute("aria-expanded", String(open));
     if (open && !cardsView.hidden) cardsViewBody.innerHTML = previewCardsHtml(cs);
@@ -2421,6 +2421,7 @@ function renderPage(main, page) {
     $("#doc-tools", main).style.display = writeMode ? "" : "none";
     /* preview shows ONLY the cards view — the editor steps aside completely */
     editorEl.hidden = !writeMode;
+    if (!writeMode) cardsViewOpen = true; /* Preview starts with the cards open */
     refreshCardsView();
   };
   $("#doc-tab-write", main).onclick = () => setMode("write");
@@ -2702,12 +2703,16 @@ function renderReview(main) {
   if (!session.flipped && typeOn) {
     const inputs = $$(".type-row input", main);
     (inputs[0] || { focus() {} }).focus();
-    inputs.forEach((ti) =>
+    inputs.forEach((ti, idx) =>
       ti.addEventListener("keydown", (e) => {
         if (e.key === "Enter") {
           e.preventDefault();
           e.stopPropagation();
-          submitTyped();
+          /* multi-answer cards: Enter advances to the next answer field,
+             the last field (or the Check button) submits them all */
+          const next = inputs[idx + 1];
+          if (next) next.focus();
+          else submitTyped();
         }
       })
     );
