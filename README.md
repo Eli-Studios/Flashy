@@ -21,10 +21,17 @@ No accounts, no cloud, no tracking: your cards never leave your device.
 
 ## A quick look
 
-| | | |
-|:---:|:---:|:---:|
-| **Dark modern** | **Light modern** | **Paper** |
-| <img src="docs/screenshots/dark.svg" alt="Flashy home screen in the dark theme"> | <img src="docs/screenshots/light.svg" alt="Flashy home screen in the light theme"> | <img src="docs/screenshots/paper.svg" alt="Flashy home screen in the paper theme"> |
+**Dark modern**
+
+<img src="docs/screenshots/dark.svg" width="100%" alt="Flashy home screen in the dark theme">
+
+**Light modern**
+
+<img src="docs/screenshots/light.svg" width="100%" alt="Flashy home screen in the light theme">
+
+**Paper**
+
+<img src="docs/screenshots/paper.svg" width="100%" alt="Flashy home screen in the paper theme">
 
 One app, three moods — switch anytime from the sidebar.
 
