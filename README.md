@@ -88,6 +88,14 @@ The suggestion follows how you're actually doing:
 | **Good** | The interval grows — you're making progress |
 | **Easy** | A long break — you clearly know this one |
 
+**A smarter order than your library.** Flashy never runs you through your
+pages top to bottom. Reviews come before new cards, everything is shuffled,
+and cards from the same page are actively spread apart — interleaving
+different topics is what makes knowledge stick and keeps your brain from
+guessing "what comes next". Even a card you failed comes back a few slots
+later at a slightly unpredictable position, so you recall it instead of
+remembering where it sat.
+
 Over time the intervals stretch from days to months, so a few minutes a day
 is all it takes to keep thousands of cards alive.
 

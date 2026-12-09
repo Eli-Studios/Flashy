@@ -2577,20 +2577,59 @@ function startExamSession(examId) {
   if (exam) buildAndStart(examCards(exam), false, exam.subject);
 }
 
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+/* Interleaving: spread cards from the same page apart so two consecutive
+   reviews rarely come from the same topic. Mixing up categories is what
+   makes knowledge stick (and it never feels like reading the library
+   front to back). Greedy: always draw from the page with the most cards
+   left, never the page of the previous card when there is an alternative. */
+function interleaveByPage(ids) {
+  const byNode = new Map();
+  for (const id of ids) {
+    const card = state.cards.find((c) => c.id === id);
+    const key = card ? card.nodeId : "?";
+    if (!byNode.has(key)) byNode.set(key, []);
+    byNode.get(key).push(id);
+  }
+  for (const list of byNode.values()) shuffle(list);
+  const out = [];
+  let prev = null;
+  while (out.length < ids.length) {
+    let best = null;
+    for (const [key, list] of byNode) {
+      if (!list.length || key === prev) continue;
+      if (!best || list.length > byNode.get(best).length) best = key;
+    }
+    if (best === null) best = prev; /* only same-page cards remain */
+    out.push(byNode.get(best).shift());
+    prev = best;
+  }
+  return out;
+}
+
 function buildAndStart(base, cram, label) {
   const pool = cram ? base.slice() : base.filter((c) => isDue(c) || isNew(c));
   if (!pool.length) {
     toast("Nothing to study right now 🎉");
     return;
   }
-  // Due cards first (oldest due first), then new cards — the soonest exam goes first.
-  // Cram sessions take all cards in order.
+  /* Review order for good remembering: due cards come before new ones
+     (the soonest exam still goes first), but within each group the order
+     is shuffled and pages are interleaved — never the library order.
+     Cram sessions keep the page order on purpose. */
   const queue = cram
     ? pool.map((c) => c.id)
-    : [
-        ...pool.filter(isDue).sort((a, b) => a.due - b.due),
-        ...pool.filter(isNew).sort((a, b) => cardExamTs(a) - cardExamTs(b)),
-      ].map((c) => c.id);
+    : interleaveByPage([
+        ...shuffle(pool.filter(isDue).map((c) => c.id)),
+        ...shuffle(pool.filter(isNew).map((c) => c.id)),
+      ]);
   session = {
     label,
     queue,
@@ -2611,6 +2650,9 @@ function currentCard() {
 }
 
 function renderReview(main) {
+  /* drop queue entries whose cards no longer exist (deleted mid-session
+     elsewhere) so a stale id can never masquerade as a finished session */
+  if (session) session.queue = session.queue.filter((id) => state.cards.some((c) => c.id === id));
   const card = currentCard();
   if (!card) return renderSessionEnd(main);
 
@@ -3028,7 +3070,10 @@ function gradeCard(card, grade) {
        must not bump the counter and can never push it past the session total */
     session.again++;
     session.grades[card.id] = 0;
-    session.queue.splice(Math.min(3, session.queue.length), 0, card.id);
+    /* comes back soon, with a bit of variability so it never sits at a
+       predictable fixed slot */
+    const back = Math.min(2 + Math.floor(Math.random() * 3), session.queue.length);
+    session.queue.splice(back, 0, card.id);
   } else {
     session.done++;
     session.grades[card.id] = grade;
@@ -3292,6 +3337,7 @@ function applyCardEdit(card, front, back, tia) {
      matching is best-effort — formatted fronts may not appear verbatim */
   const page = state.nodes.find((n) => n.id === card.nodeId);
   if (page && typeof page.content === "string" && page.content.includes(oldFront)) {
+    const idsBefore = new Set(state.cards.map((c) => c.id));
     const ls = page.content.split("\n");
     for (let i = 0; i < ls.length; i++) {
       const L = ls[i];
@@ -3315,6 +3361,18 @@ function applyCardEdit(card, front, back, tia) {
       }
       page.content = ls.join("\n");
       syncPageCards(page, page.content);
+      /* The sync matches cards by their parsed front text. If the edited
+         front renders differently than it is stored (markdown like **bold**,
+         import hints, …), the card would be dropped and re-created with
+         a NEW id — which kills this very review session. Put the original
+         card (with its schedule!) back in place of the fresh duplicate. */
+      if (!state.cards.includes(card)) {
+        const dupIdx = state.cards.findIndex(
+          (c) => !idsBefore.has(c.id) && c.nodeId === card.nodeId
+        );
+        if (dupIdx !== -1) state.cards.splice(dupIdx, 1, card);
+        else state.cards.push(card);
+      }
       break;
     }
   }
