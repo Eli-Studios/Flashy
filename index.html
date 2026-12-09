@@ -71,6 +71,57 @@
       </div>
 
       <div class="sidebar-footer">
+        <div class="pomo" id="pomo" data-phase="work">
+          <button class="pomo-dock" id="pomo-dock" title="Pomodoro focus timer" aria-haspopup="true">
+            <span class="pomo-dot"></span>
+            <span class="pomo-dock-info">
+              <span class="pomo-dock-label" id="pomo-phase">Focus</span>
+              <span class="pomo-pill-time" id="pomo-pill-time">25:00</span>
+            </span>
+            <svg class="pomo-dock-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" aria-hidden="true">
+              <circle cx="12" cy="13.5" r="7.5" />
+              <path d="M12 10v3.8l2.6 1.6" />
+              <path d="M9.5 2.5h5" />
+              <path d="M12 2.5V6" />
+            </svg>
+          </button>
+          <div class="pomo-pop" id="pomo-pop" hidden>
+            <div class="pomo-head">
+              <span class="pomo-dot"></span>
+              <span class="pomo-phase" id="pomo-pop-phase">Focus</span>
+              <span class="pomo-cycle" id="pomo-cycle"></span>
+              <button class="icon-btn" id="pomo-settings" title="Timer settings" aria-label="Timer settings">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.09a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55h.09a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z" />
+                </svg>
+              </button>
+            </div>
+            <div class="pomo-time" id="pomo-time">25:00</div>
+            <div class="pomo-meta" id="pomo-meta">Ready to focus</div>
+            <div class="progress"><div class="progress-bar" id="pomo-progress" style="width:0%"></div></div>
+            <div class="pomo-actions">
+              <button class="btn btn-primary" id="pomo-toggle">Start focus</button>
+              <button class="icon-btn" id="pomo-reset" title="Reset round" aria-label="Reset round">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 12a9 9 0 1 0 2.6-6.4" />
+                  <path d="M3 4v5h5" />
+                </svg>
+              </button>
+              <button class="icon-btn" id="pomo-skip" title="Skip phase" aria-label="Skip phase">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 5l8 7-8 7V5z" />
+                  <path d="M19 5v14" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
         <button class="global-type" id="btn-global-type"
                 title="Global default for typing answers — decks and single cards can override it">
           ⌨ Type answers: Off
@@ -90,53 +141,6 @@
     </aside>
 
     <main class="main" id="main"></main>
-  </div>
-
-  <div id="pomo" class="pomo min" data-phase="work" aria-label="Pomodoro focus timer">
-    <button class="pomo-pill" id="pomo-pill" title="Pomodoro focus timer">
-      <svg class="pomo-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-           stroke-linecap="round" aria-hidden="true">
-        <circle cx="12" cy="13.5" r="7.5" />
-        <path d="M12 10v3.8l2.6 1.6" />
-        <path d="M9.5 2.5h5" />
-        <path d="M12 2.5V6" />
-      </svg>
-      <span class="pomo-pill-time" id="pomo-pill-time">Focus</span>
-    </button>
-    <div class="pomo-card">
-      <div class="pomo-head">
-        <span class="pomo-dot"></span>
-        <span class="pomo-phase" id="pomo-phase">Focus</span>
-        <span class="pomo-cycle" id="pomo-cycle"></span>
-        <button class="icon-btn" id="pomo-settings" title="Timer settings" aria-label="Timer settings">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.09a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55h.09a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z" />
-          </svg>
-        </button>
-      </div>
-      <div class="pomo-time" id="pomo-time">25:00</div>
-      <div class="pomo-meta" id="pomo-meta">Ready to focus</div>
-      <div class="progress"><div class="progress-bar" id="pomo-progress" style="width:0%"></div></div>
-      <div class="pomo-actions">
-        <button class="btn btn-primary" id="pomo-toggle">Start focus</button>
-        <button class="icon-btn" id="pomo-reset" title="Reset round" aria-label="Reset round">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 12a9 9 0 1 0 2.6-6.4" />
-            <path d="M3 4v5h5" />
-          </svg>
-        </button>
-        <button class="icon-btn" id="pomo-skip" title="Skip phase" aria-label="Skip phase">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 5l8 7-8 7V5z" />
-            <path d="M19 5v14" />
-          </svg>
-        </button>
-      </div>
-    </div>
   </div>
 
   <dialog id="modal">

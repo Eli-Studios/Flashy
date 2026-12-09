@@ -1694,7 +1694,7 @@ function renderStats(main) {
         ${
           pomoToday.rounds || Object.keys(state.pomo.history).length
             ? barChart(focusPerDay, focusLabels)
-            : `<div class="empty">No focus rounds yet \u2014 open the timer in the bottom-right corner and study in focused sprints.</div>`
+            : `<div class="empty">No focus rounds yet \u2014 open the focus timer in the sidebar and study in focused sprints.</div>`
         }
         <p class="hint">Short, focused rounds with real breaks give your memory time to consolidate \u2014 the timer is built around that idea and counts the cards you finish per round.</p>
       </div>
@@ -3736,6 +3736,7 @@ function pomoSync() {
   el.dataset.phase = pomo.phase;
   $("#pomo-time").textContent = time;
   $("#pomo-phase").textContent = POMO_LABELS[pomo.phase];
+  $("#pomo-pop-phase").textContent = POMO_LABELS[pomo.phase];
   $("#pomo-cycle").textContent =
     pomo.phase === "work"
       ? `Round ${(pomo.cycle % P.cycles) + 1} of ${P.cycles}`
@@ -3855,10 +3856,19 @@ $("#btn-global-type").onclick = () => {
   toast(state.typeAnswer ? "Type answers on by default" : "Type answers off by default");
 };
 
-$("#pomo-pill").onclick = () => {
-  $("#pomo").classList.toggle("min");
-  pomoSync();
+$("#pomo-dock").onclick = () => {
+  const pop = $("#pomo-pop");
+  pop.hidden = !pop.hidden;
+  $("#pomo").classList.toggle("open", !pop.hidden);
 };
+/* clicking anywhere outside the timer panel collapses it */
+document.addEventListener("click", (e) => {
+  const pomoEl = $("#pomo");
+  if (pomoEl.classList.contains("open") && !pomoEl.contains(e.target)) {
+    pomoEl.classList.remove("open");
+    $("#pomo-pop").hidden = true;
+  }
+});
 $("#pomo-toggle").onclick = () => (pomo.running ? pomoPause() : pomoRun());
 $("#pomo-reset").onclick = pomoResetCurrent;
 $("#pomo-skip").onclick = pomoSkip;

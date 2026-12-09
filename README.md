@@ -100,7 +100,7 @@ Studying works best in short, focused sprints with real breaks in between —
 breaks are when your brain consolidates what you just reviewed. Flashy has a
 focus timer built right in:
 
-- Click the **timer pill in the bottom-right corner** and hit *Start focus*
+- Click the **focus timer in the sidebar footer** and hit *Start focus*
 - A round is 25 minutes of studying, then a 5-minute break — after four
   rounds you've earned a long 15-minute break (all adjustable)
 - The timer counts **how many cards you finish per round**, so you can see
