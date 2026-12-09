@@ -3592,6 +3592,13 @@ function pomoFmt(ms) {
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }
 
+function pomoOpenPanel() {
+  const pop = $("#pomo-pop");
+  if (!pop) return;
+  pop.hidden = false;
+  $("#pomo").classList.add("open");
+}
+
 function pomoRun() {
   if (pomo.running) return;
   pomo.running = true;
@@ -3601,6 +3608,7 @@ function pomoRun() {
   pomoRequestNotify();
   clearInterval(pomo.timer);
   pomo.timer = setInterval(pomoTick, 500);
+  pomoOpenPanel(); /* a running timer expands its section in the sidebar */
   pomoTick();
 }
 
@@ -3743,7 +3751,6 @@ function pomoSync() {
   el.dataset.phase = pomo.phase;
   $("#pomo-time").textContent = time;
   $("#pomo-phase").textContent = POMO_LABELS[pomo.phase];
-  $("#pomo-pop-phase").textContent = POMO_LABELS[pomo.phase];
   $("#pomo-cycle").textContent =
     pomo.phase === "work"
       ? `Round ${(pomo.cycle % P.cycles) + 1} of ${P.cycles}`
