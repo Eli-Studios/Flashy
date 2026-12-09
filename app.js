@@ -1261,7 +1261,6 @@ function previewCardsHtml(cards) {
       .map(
         (card) => `
     <div class="preview-card" role="button" tabindex="0" aria-label="Flip flashcard">
-      <span class="side-label">Question</span>
       <div class="content">${renderSide(card.front)}</div>
       <div class="preview-answer">
         <span class="side-label">Answer</span>
@@ -1532,21 +1531,6 @@ function renderPage(main, page) {
         <div class="doc-surface" id="doc-surface"></div>
       </div>
 
-      <!-- collapsible cards view: the derived flashcards rendered exactly like
-           a study session (click to flip). Hidden by default while writing;
-           in Preview mode the editor steps aside and only this view remains. -->
-      <div class="doc-cards-view" id="doc-cards-view" hidden>
-        <button type="button" class="doc-cards-view-head" id="doc-cards-view-head" aria-expanded="false">
-          <span class="doc-cards-view-chevron" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
-                 stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
-          </span>
-          <span class="doc-cards-view-title">Flashcards from this page</span>
-          <span id="doc-cards-view-count"></span>
-          <span class="doc-cards-view-hint">click a card to flip it, like in a study session</span>
-        </button>
-        <div class="doc-cards-view-body" id="doc-cards-view-body"></div>
-      </div>
 
       <!-- floating toolbar: sits below the page, stays visible while scrolling -->
       <div class="doc-toolbar" id="doc-toolbar">
@@ -1568,21 +1552,37 @@ function renderPage(main, page) {
               </svg>
             </button>
             <span class="doc-tools-sep" aria-hidden="true"></span>
-            <button class="doc-btn" data-cmd="bold" title="Bold"><strong>B</strong></button>
-            <button class="doc-btn" data-cmd="italic" title="Italic"><em>I</em></button>
-            <button class="doc-btn" data-cmd="h1" title="Heading 1">H1</button>
-            <button class="doc-btn" data-cmd="h2" title="Heading 2">H2</button>
-            <button class="doc-btn" data-cmd="h3" title="Heading 3">H3</button>
-            <button class="doc-btn" data-cmd="ul" title="Bullet list">\u2022 List</button>
-            <button class="doc-btn" data-cmd="ol" title="Numbered list">1. List</button>
-            <button class="doc-btn" data-cmd="todo" title="To-do">\u2610</button>
-            <button class="doc-btn" data-cmd="quote" title="Quote">\u201c\u201d</button>
-            <button class="doc-btn" data-cmd="link" title="Link">Link</button>
-            <button class="doc-btn" data-cmd="cloze" title="Cloze deletion">&#96;...&#96;</button>
-            <button class="doc-btn" data-cmd="card" title="Flashcard: question &gt;&gt; answer">&gt;&gt;</button>
-            <button class="doc-btn" data-cmd="hr" title="Divider">\u2500\u2500</button>
+            <button class="doc-btn" data-cmd="bold" title="Bold (Ctrl+B)"><strong>B</strong></button>
+            <button class="doc-btn" data-cmd="italic" title="Italic (Ctrl+I)"><em>I</em></button>
+            <button class="doc-btn" data-cmd="h1" title="Heading 1 (Ctrl+Alt+1)">H1</button>
+            <button class="doc-btn" data-cmd="h2" title="Heading 2 (Ctrl+Alt+2)">H2</button>
+            <button class="doc-btn" data-cmd="h3" title="Heading 3 (Ctrl+Alt+3)">H3</button>
+            <button class="doc-btn" data-cmd="ul" title="Bullet list (Ctrl+Shift+8)">\u2022 List</button>
+            <button class="doc-btn" data-cmd="ol" title="Numbered list (Ctrl+Shift+7)">1. List</button>
+            <button class="doc-btn" data-cmd="todo" title="To-do (Ctrl+Shift+9)">\u2610</button>
+            <button class="doc-btn" data-cmd="quote" title="Quote (Ctrl+Shift+Q)">\u201c\u201d</button>
+            <button class="doc-btn" data-cmd="link" title="Link (Ctrl+K)">Link</button>
+            <button class="doc-btn" data-cmd="cloze" title="Cloze deletion (Ctrl+Alt+C)">&#96;...&#96;</button>
+            <button class="doc-btn" data-cmd="card" title="Flashcard: question &gt;&gt; answer (Ctrl+Alt+F)">&gt;&gt;</button>
+            <button class="doc-btn" data-cmd="hr" title="Divider (Ctrl+Alt+-)">\u2500\u2500</button>
           </div>
           <span class="doc-status" id="doc-status">Saved</span>
+      </div>
+
+      <!-- collapsible cards view: the derived flashcards rendered exactly like
+           a study session (click to flip). Hidden by default while writing;
+           in Preview mode the editor steps aside and only this view remains. -->
+      <div class="doc-cards-view" id="doc-cards-view" hidden>
+        <button type="button" class="doc-cards-view-head" id="doc-cards-view-head" aria-expanded="false">
+          <span class="doc-cards-view-chevron" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                 stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          </span>
+          <span class="doc-cards-view-title">Flashcards from this page</span>
+          <span id="doc-cards-view-count"></span>
+          <span class="doc-cards-view-hint">click a card to flip it, like in a study session</span>
+        </button>
+        <div class="doc-cards-view-body" id="doc-cards-view-body"></div>
       </div>
 
       <div class="doc-cards open" hidden>
@@ -2174,6 +2174,13 @@ function renderPage(main, page) {
         renderBlocks({ line: start, pos: "end" });
         save_();
         return;
+      case "code": {
+        const body = inner || "";
+        lines.splice(start, 1, "\u0060\u0060\u0060", body, "\u0060\u0060\u0060");
+        renderBlocks({ line: start + 1, pos: "end" });
+        save_();
+        return;
+      }
     }
   }
 
@@ -2237,6 +2244,28 @@ function renderPage(main, page) {
       e.preventDefault();
       redoDoc();
       return;
+    }
+
+    /* editor shortcuts. They are mapped by physical e.code, which keeps them
+       working on every keyboard layout (AltGr on German, Option on Mac):
+       Ctrl+B / Ctrl+I / Ctrl+K are the universal text shortcuts, headings and
+       lists follow the Google-Docs / Notion conventions (Ctrl+Alt+1..3,
+       Ctrl+Shift+7/8/9) \u2014 no combo collides with a browser shortcut. */
+    if (e.ctrlKey || e.metaKey) {
+      const c = e.code;
+      let cmd = null;
+      if (e.altKey && !e.shiftKey) {
+        cmd = { Digit1: "h1", Digit2: "h2", Digit3: "h3", KeyC: "cloze", KeyF: "card", KeyJ: "code", Minus: "hr" }[c];
+      } else if (!e.altKey && e.shiftKey) {
+        cmd = { Digit7: "ol", Digit8: "ul", Digit9: "todo", KeyQ: "quote" }[c];
+      } else if (!e.altKey && !e.shiftKey) {
+        cmd = { KeyB: "bold", KeyI: "italic", KeyK: "link" }[c];
+      }
+      if (cmd) {
+        e.preventDefault();
+        docBlockCmd(cmd);
+        return;
+      }
     }
 
     if (slash) {
@@ -2683,7 +2712,7 @@ function renderReview(main) {
       </div>
 
       <div class="flashcard" id="flashcard" role="button" aria-label="Flip card" tabindex="0">
-        <span class="side-label">${session.flipped ? "Answer" : "Question"}</span>
+        ${session.flipped ? '<span class="side-label">Answer</span>' : ""}
         <div class="content">${
           session.flipped ? answerHtml(card) : renderSide(card.front)
         }</div>
