@@ -161,7 +161,10 @@ focus timer built right in:
   what each sprint actually did for your memory
 - A gentle sound and a notification let you know when a round ends
 - **The clock survives a closed tab** — close Flashy mid-round and the timer
-  pauses; reopen it and the countdown continues exactly where it stopped
+  pauses; reopen it and the countdown continues exactly where it stopped,
+  shrunk to just the running clock until you click it
+- **New exam** (on Home and on the Exams page), *Edit* and *Delete* all open
+  their dialogs again — scheduling an exam paces your new cards day by day
 - The **Stats** page tracks your focus rounds, minutes, and cards per day
 
 ## Statistics
