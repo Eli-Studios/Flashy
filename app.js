@@ -3897,6 +3897,21 @@ modal.addEventListener("click", (e) => {
   if (e.target === modal) modal.close();
 });
 
+/* Ctrl+Enter (Cmd+Enter) presses the dialog's primary button — so editing a
+   card can be saved without leaving the keyboard. Works while typing in any
+   field of the dialog. */
+modal.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.key !== "Enter") return;
+  e.preventDefault();
+  e.stopPropagation();
+  const primary =
+    modalForm.querySelector(".modal-actions .btn-primary") ||
+    modalForm.querySelector("button[type='submit']");
+  if (primary) primary.click();
+  else if (typeof modalForm.requestSubmit === "function") modalForm.requestSubmit();
+  else modalForm.dispatchEvent(new Event("submit", { cancelable: true }));
+});
+
 function fieldErr(name, show) {
   const f = modalForm.querySelector(`[name="${name}"]`)?.closest(".field");
   if (f) f.classList.toggle("invalid", show);

@@ -33,7 +33,9 @@ No accounts, no cloud, no tracking: your cards never leave your device.
 
 <img src="docs/screenshots/paper.svg" width="100%" alt="Flashy home screen in the paper theme">
 
-One app, three moods — switch anytime from the sidebar.
+One app, three moods — switch anytime from the sidebar. In the paper mood,
+flashcard text is written in a **handwriting-style font** and sits neatly on
+the card's **ruled lines**, like notes on real paper.
 
 ## Why Flashy?
 
@@ -198,6 +200,7 @@ Flashy replaces the classic "deck list" with something better:
   | Code block | Ctrl+Alt+J |
   | Divider | Ctrl+Alt+- |
   | Undo / Redo | Ctrl+Z / Ctrl+Shift+Z |
+  | Save a dialog (edit card, rename, …) | Ctrl+Enter |
   | Block menu | type `/` |
 
   These follow the conventions you already know from Google Docs and Notion,
