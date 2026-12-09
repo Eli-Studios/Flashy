@@ -102,8 +102,8 @@ focus timer built right in:
 
 - The **focus timer lives in the sidebar footer** — hit *Start focus* and the
   sidebar expands to show the stopwatch. Click anywhere outside and it shrinks
-  to just the running clock; click the clock to bring the controls back (the
-  cogwheel opens its settings)
+  to just the running clock (header and controls fold away); click the clock
+  to bring them back (the cogwheel opens its settings)
 - A round is 25 minutes of studying, then a 5-minute break — after four
   rounds you've earned a long 15-minute break (all adjustable)
 - The timer counts **how many cards you finish per round**, so you can see
@@ -143,7 +143,7 @@ choice, lists), CSV, and more — with a live preview before anything is saved.
 ## Backups
 
 Everything in Flashy lives on your device, so keep a backup. The slim **rail
-on the far left** of the app is always visible and has you covered:
+right of the sidebar** is always visible and has you covered:
 
 - **Floppy button** — saves a backup *immediately*: one dated file
   (`flashy-backup-2024-05-01-1423.json`) written straight into your Flashy
