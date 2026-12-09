@@ -83,19 +83,14 @@
   --shadow: 0 6px 18px rgba(96, 80, 50, 0.16);
   --radius: 10px;
   --font: Georgia, "Times New Roman", "Iowan Old Style", serif;
-  /* Georgia renders visually larger than system-ui at the same size —
-     scale the whole rem base down so text size stays consistent */
-  font-size: 95%;
 }
 
 /* ---------- Base ---------- */
 
 html, body { height: 100%; }
 
-/* Smooth theme switch: the rem base (font scale) eases between themes,
-   and the shared surfaces morph their colors instead of snapping.
-   Declared early so element-specific transitions below still win. */
-html { transition: font-size 0.25s ease; }
+/* Smooth theme switch: shared surfaces morph their colors instead of
+   snapping. Declared early so element-specific transitions below win. */
 
 .sidebar,
 .main,
