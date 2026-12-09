@@ -751,6 +751,7 @@ function renderHome(main) {
         </div>
         <div class="actions">
           <button class="btn btn-ghost" id="btn-import">\u2b06\ufe0f Import</button>
+          <button class="btn btn-ghost" id="btn-backup">\ud83d\udcbe Backup</button>
           <button class="btn btn-ghost" id="btn-new-exam">\ud83d\udcc5 New exam</button>
           <button class="btn btn-primary" id="btn-study-all" ${
             allStudied || due + fresh ? "" : "disabled"
@@ -824,6 +825,7 @@ function renderHome(main) {
     };
   }
   $("#btn-import", main).onclick = importDialog;
+  $("#btn-backup", main).onclick = backupDialog;
   $("#btn-new-exam", main).onclick = () => examDialog();
 
   const grid = $("#node-grid", main);
@@ -3756,7 +3758,7 @@ function pomoSync() {
         : "Start break";
   const ring = $("#pomo-ring");
   if (ring) {
-    const CIRC = 2 * Math.PI * 52;
+    const CIRC = 2 * Math.PI * 50;
     ring.style.strokeDashoffset = String((shown / total) * CIRC);
   }
   $("#pomo-pill-time").textContent = pomo.running ? time : POMO_LABELS[pomo.phase];
@@ -3833,6 +3835,206 @@ function submitPomoSettings() {
 /* small hooks so the timer can be exercised in tests */
 window.__pomoTick = pomoTick;
 window.__pomoState = () => pomo;
+/* ---------- Backup & restore ---------- */
+
+const BACKUP_IDB_NAME = "flashy-backup";
+const BACKUP_IDB_STORE = "handles";
+let backupDirHandle = null;
+
+function backupStamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+}
+
+function backupName() {
+  return `flashy-backup-${backupStamp()}.json`;
+}
+
+/* One file with the whole application state: cards, folders, pages, exams,
+   statistics, focus-timer history, settings and the current theme. */
+function backupData() {
+  return JSON.stringify(state, null, 2);
+}
+
+function idbOpen() {
+  return new Promise((resolve) => {
+    try {
+      if (!window.indexedDB) return resolve(null);
+      const req = window.indexedDB.open(BACKUP_IDB_NAME, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(BACKUP_IDB_STORE);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function idbGet(key) {
+  return idbOpen().then(
+    (db) =>
+      new Promise((resolve) => {
+        if (!db) return resolve(null);
+        try {
+          const store = db.transaction(BACKUP_IDB_STORE, "readonly").objectStore(BACKUP_IDB_STORE);
+          const req = store.get(key);
+          req.onsuccess = () => resolve(req.result ?? null);
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      })
+  );
+}
+
+function idbSet(key, value) {
+  return idbOpen().then(
+    (db) =>
+      new Promise((resolve) => {
+        if (!db) return resolve(false);
+        try {
+          const store = db.transaction(BACKUP_IDB_STORE, "readwrite").objectStore(BACKUP_IDB_STORE);
+          const req = store.put(value, key);
+          req.onsuccess = () => resolve(true);
+          req.onerror = () => resolve(false);
+        } catch {
+          resolve(false);
+        }
+      })
+  );
+}
+
+/* Fallback for browsers without the File System Access API. */
+function downloadBackup(json) {
+  try {
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = backupName();
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast("Backup downloaded \u2014 save it in your Flashy folder");
+  } catch {
+    toast("Backup failed in this browser");
+  }
+}
+
+async function saveBackupToFolder() {
+  const json = backupData();
+  if (typeof window.showDirectoryPicker !== "function") {
+    downloadBackup(json);
+    return;
+  }
+  try {
+    if (!backupDirHandle) backupDirHandle = await idbGet("dir");
+    if (backupDirHandle) {
+      let perm = await backupDirHandle.queryPermission({ mode: "readwrite" });
+      if (perm !== "granted") perm = await backupDirHandle.requestPermission({ mode: "readwrite" });
+      if (perm !== "granted") backupDirHandle = null;
+    }
+    if (!backupDirHandle) {
+      backupDirHandle = await window.showDirectoryPicker({ id: "flashy", mode: "readwrite" });
+      await idbSet("dir", backupDirHandle);
+    }
+    const file = await backupDirHandle.getFileHandle(backupName(), { create: true });
+    const writable = await file.createWritable();
+    await writable.write(json);
+    await writable.close();
+    toast(`Backup saved as ${backupName()}`);
+  } catch (err) {
+    if (err && err.name === "AbortError") return;
+    downloadBackup(json);
+  }
+}
+
+function restoreFromFile(text) {
+  let obj;
+  try {
+    obj = JSON.parse(text);
+  } catch {
+    toast("That file is not a valid backup");
+    return;
+  }
+  if (!obj || typeof obj !== "object" || !Array.isArray(obj.nodes) || !Array.isArray(obj.cards)) {
+    toast("That file is not a Flashy backup");
+    return;
+  }
+  openModal(`
+    <div class="modal-inner">
+      <h2>Restore backup?</h2>
+      <p class="subtitle" style="margin:-0.5rem 0 1rem;">
+        Everything in Flashy will be replaced with this backup: ${obj.nodes.length} folders/pages,
+        ${obj.cards.length} cards, ${(obj.exams || []).length} exams.
+      </p>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="btn-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="btn-confirm">Restore</button>
+      </div>
+    </div>
+  `);
+  modalForm.dataset.action = "";
+  $("#btn-cancel", modalForm).onclick = () => modal.close();
+  $("#btn-confirm", modalForm).onclick = () => applyBackup(obj);
+}
+
+function applyBackup(obj) {
+  const s = { ...defaults(), ...obj };
+  migrate(s);
+  state = s;
+  save();
+  setTheme(state.theme || "dark");
+  view = { name: "home", nodeId: null };
+  viewHistory = [];
+  session = null;
+  pomoResetCurrent();
+  modal.close();
+  render();
+  toast("Backup restored");
+}
+
+function backupDialog() {
+  openModal(`
+    <div class="modal-inner">
+      <h2>Backup &amp; restore</h2>
+      <p class="subtitle" style="margin:-0.5rem 0 1rem;">
+        Save everything \u2014 cards, folders, exams, statistics, focus history, settings and theme \u2014
+        into your Flashy folder as one dated file.
+      </p>
+      <div class="modal-actions" style="flex-direction:column;align-items:stretch;gap:0.5rem;">
+        <button type="button" class="btn btn-primary" id="btn-backup-save">Save backup to my Flashy folder</button>
+        <p class="hint" style="margin:0;">
+          The folder is remembered, so future backups land there with one click.
+          Browsers without folder access download the file instead.
+        </p>
+        <label class="field" style="margin-top:0.5rem;">
+          <span>Restore from a backup file</span>
+          <input type="file" id="btn-backup-file" accept=".json,application/json" />
+        </label>
+      </div>
+      <div class="modal-actions" style="margin-top:1rem;">
+        <button type="button" class="btn" id="btn-cancel">Close</button>
+      </div>
+    </div>
+  `);
+  modalForm.dataset.action = "";
+  $("#btn-cancel", modalForm).onclick = () => modal.close();
+  $("#btn-backup-save", modalForm).onclick = saveBackupToFolder;
+  $("#btn-backup-file", modalForm).addEventListener("change", (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => restoreFromFile(String(r.result));
+    r.readAsText(f);
+  });
+}
+
+window.__backup = { backupData, applyBackup, restoreFromFile };
+
 /* ---------- Wire up static UI ---------- */
 
 $("#btn-new-page").onclick = () => newNodeDialog("page");

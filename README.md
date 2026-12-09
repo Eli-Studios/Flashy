@@ -137,12 +137,34 @@ vanishing.
 You can also import plain text (`Q >> A`, cloze `{{deletions}}`, multiple
 choice, lists), CSV, and more — with a live preview before anything is saved.
 
+## Backups
+
+Everything in Flashy lives on your device, so keep a backup. Click **Backup**
+on the home page and Flashy writes **one dated file**
+(`flashy-backup-2024-05-01-1423.json`) into a folder on your computer — the
+Flashy folder you pick once, and every future backup lands there with a single
+click.
+
+A backup is the complete application state, not just cards:
+
+- All folders, pages, and cards (including scheduling and type-in-answer flags)
+- Your exams and exam assignments
+- Statistics and your study log
+- Focus-timer (Pomodoro) history and settings
+- All settings, including the current theme
+
+Browsers without folder access automatically download the file instead — save
+it wherever you keep your Flashy files. To restore, open **Backup → Restore
+from a backup file**, pick a backup, and confirm: everything is replaced with
+the state from that day. Your backup file is plain JSON, readable by anyone
+(or any script) that wants to peek inside.
+
 ## Privacy
 
 Flashy has no backend. There is no account, no analytics, and no network
 call. All your cards, settings, and progress live in your browser's local
-storage on your device. Clear your browser data and it's gone — so export
-your library before doing a deep clean.
+storage on your device. Clear your browser data and it's gone — so take a
+**Backup** before doing a deep clean.
 
 ## Contributing
 

@@ -1287,22 +1287,30 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 .pomo-clock svg {
   width: 100%;
   height: 100%;
-  transform: rotate(-90deg);
+}
+
+.pomo-fitting {
+  fill: var(--text-muted);
+  opacity: 0.5;
+}
+
+.pomo-tick {
+  fill: var(--border);
 }
 
 .pomo-ring-bg {
   fill: none;
   stroke: var(--surface-hover);
-  stroke-width: 8;
+  stroke-width: 4.5;
 }
 
 .pomo-ring {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 8;
+  stroke-width: 4.5;
   stroke-linecap: round;
-  stroke-dasharray: 326.7256;
-  stroke-dashoffset: 326.7256;
+  stroke-dasharray: 314.1593;
+  stroke-dashoffset: 314.1593;
   transition: stroke-dashoffset 0.4s linear, stroke 0.25s ease;
 }
 
@@ -1312,6 +1320,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 .pomo-clock-center {
   position: absolute;
   inset: 0;
+  transform: translateY(2px); /* dial center sits at 63/120, below crown + stem */
   display: flex;
   flex-direction: column;
   align-items: center;

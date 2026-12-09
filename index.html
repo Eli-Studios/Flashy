@@ -100,8 +100,18 @@
             </div>
             <div class="pomo-clock">
               <svg viewBox="0 0 120 120" aria-hidden="true">
-                <circle class="pomo-ring-bg" cx="60" cy="60" r="52" />
-                <circle class="pomo-ring" id="pomo-ring" cx="60" cy="60" r="52" />
+                <rect class="pomo-fitting" x="55.5" y="2" width="9" height="6.5" rx="2" />
+                <rect class="pomo-fitting" x="58" y="8" width="4" height="5.5" rx="1" />
+                <circle class="pomo-fitting" cx="24.6" cy="27.6" r="3.4" />
+                <circle class="pomo-fitting" cx="95.4" cy="27.6" r="3.4" />
+                <circle class="pomo-tick" cx="60" cy="17" r="1.4" />
+                <circle class="pomo-tick" cx="60" cy="109" r="1.4" />
+                <circle class="pomo-tick" cx="14" cy="63" r="1.4" />
+                <circle class="pomo-tick" cx="106" cy="63" r="1.4" />
+                <g transform="rotate(-90 60 63)">
+                  <circle class="pomo-ring-bg" cx="60" cy="63" r="50" />
+                  <circle class="pomo-ring" id="pomo-ring" cx="60" cy="63" r="50" />
+                </g>
               </svg>
               <div class="pomo-clock-center">
                 <span class="pomo-time" id="pomo-time">25:00</span>
