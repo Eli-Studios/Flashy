@@ -119,7 +119,8 @@ field per expected answer, judged individually. Muscle memory included.
 
 **Smart answer check** — exact strings are a bad way to judge knowledge, so
 Flashy has an optional intelligent checker (the *Smart check* pill on Home,
-next to *Type answers*). It
+next to *Type answers* — both pills are colored when on and quietly grayed
+out when off). It
 understands that `the processor`, `a Processor` and `processor` are the same
 answer, forgives small typos, ignores filler words and word order, and matches
 number words with digits. And it runs **100% offline** — a small
@@ -178,6 +179,10 @@ Watch the due pile shrink as your intervals stretch.
 Flashy replaces the classic "deck list" with something better:
 
 - **Folders and pages** — nest knowledge the way you think about it
+- **Search that follows you.** Home, the Library and the exam card picker all
+  have a search box. Type a few letters and the tree/grid narrows to the
+  matches — nested pages surface with their folder path, and collapsed folders
+  open automatically so nothing hides from you
 - **A block editor that feels like Anytype or RemNote.** Pages are living
   documents made of blocks — press **Enter** to split, **Backspace** to merge,
   type `# `, `- `, `1. `, `> ` or `[] ` for instant headings, lists, quotes
