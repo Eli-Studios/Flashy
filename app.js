@@ -6101,10 +6101,10 @@ async function backupSettingsDialog() {
       </label>
       <div class="field" style="margin-top:0.5rem;">
         <label for="backup-auto-num">Auto-backup interval</label>
-        <div style="display:flex;gap:0.5rem;">
-          <input id="backup-auto-num" type="number" min="1" step="1" inputmode="numeric"
-                 autocomplete="off" value="${split.value}" style="flex:1;" />
-          <select id="backup-auto-unit">
+        <div class="interval-row">
+          <input id="backup-auto-num" class="interval-num" type="number" min="1" step="1"
+                 inputmode="numeric" autocomplete="off" value="${split.value}" />
+          <select id="backup-auto-unit" class="interval-unit">
             ${BACKUP_UNITS.map(
               ([name]) => `<option value="${name}" ${name === split.unit ? "selected" : ""}>${name}</option>`
             ).join("")}
