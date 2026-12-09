@@ -83,11 +83,54 @@
   --shadow: 0 6px 18px rgba(96, 80, 50, 0.16);
   --radius: 10px;
   --font: Georgia, "Times New Roman", "Iowan Old Style", serif;
+  /* Georgia renders visually larger than system-ui at the same size —
+     scale the whole rem base down so text size stays consistent */
+  font-size: 95%;
 }
 
 /* ---------- Base ---------- */
 
 html, body { height: 100%; }
+
+/* Smooth theme switch: the rem base (font scale) eases between themes,
+   and the shared surfaces morph their colors instead of snapping.
+   Declared early so element-specific transitions below still win. */
+html { transition: font-size 0.25s ease; }
+
+.sidebar,
+.main,
+.view,
+.nav-item,
+.tree-row,
+.section-title,
+.icon-btn,
+.global-type,
+.theme-switch button,
+button,
+input,
+select,
+textarea,
+.deck-card,
+.card-row,
+.stat,
+.exam-banner,
+.exam-chip,
+.badge,
+.chip,
+.empty,
+.flashcard,
+.grade-btn,
+.progress,
+.progress-bar,
+dialog,
+.toast {
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    border-radius 0.25s ease;
+}
 
 body {
   font-family: var(--font);
