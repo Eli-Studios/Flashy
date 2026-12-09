@@ -985,6 +985,17 @@ button.crumb:hover { background: var(--surface-hover); color: var(--text); }
   gap: 0;
 }
 
+/* preview cards read like real index cards in paper mode: the ruled strip
+   starts one full blank band above the first text line (the band is exactly
+   one 32px raster step, so the text still sits precisely on its rule) */
+:root[data-theme="paper"] .preview-card .content {
+  padding-top: 32px;
+}
+
+:root[data-theme="paper"] .preview-card .content .answer-list {
+  margin-top: 0;
+}
+
 .flashcard .side-label {
   font-size: 0.75rem;
   font-weight: 700;
