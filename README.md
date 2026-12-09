@@ -147,7 +147,11 @@ Flashy replaces the classic "deck list" with something better:
   the page, and everything auto-saves as you type
 - **A toolbar that stays out of the way.** The formatting toolbar floats
   below the page and stays visible while you scroll a long document — and it
-  only exists while you're actually in a page
+  only exists while you're actually in a page. Full **undo / redo** included
+  (Ctrl+Z / Ctrl+Shift+Z, or the arrow buttons in the toolbar)
+- **A preview that studies with you.** Switch to *Preview* and every
+  flashcard on the page appears as a real study card — question first,
+  click it to flip to the answer, exactly like in a learning session
 - **Markdown, HTML, CSS & JavaScript — auto-detected.** Plain text is
   Markdown; a raw HTML block is rendered live in a sandboxed frame, so
   `<style>` and `<script>` inside it actually run (safely isolated from the

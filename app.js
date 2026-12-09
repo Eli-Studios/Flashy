@@ -1247,6 +1247,30 @@ function renderDoc(text) {
   return parts.join("\n");
 }
 
+/* preview: the derived flashcards rendered the way they show up in a
+   learning session — question first, click to flip to the answer side */
+function previewCardsHtml(cards) {
+  if (!cards.length) {
+    return `<div class="preview-cards-empty hint">No flashcards on this page yet \u2014 write a line like <code>Question &gt;&gt; Answer</code> or use <code>{{cloze}}</code>.</div>`;
+  }
+  return `
+    <h2 class="preview-cards-head">Flashcards from this page (${cards.length})</h2>
+    <p class="hint preview-cards-hint">Click a card to flip it, like in a study session.</p>
+    ${cards
+      .map(
+        (card) => `
+    <div class="preview-card" role="button" tabindex="0" aria-label="Flip flashcard">
+      <span class="side-label">Question</span>
+      <div class="content">${renderSide(card.front)}</div>
+      <div class="preview-answer">
+        <span class="side-label">Answer</span>
+        <div class="content">${answerHtml(card)}</div>
+      </div>
+    </div>`
+      )
+      .join("")}`;
+}
+
 function docExtractCards(text) {
   const out = [];
   const lines = String(text || "").split("\n");
@@ -1515,6 +1539,19 @@ function renderPage(main, page) {
             <button class="doc-tab" id="doc-tab-preview">Preview</button>
           </div>
           <div class="doc-tools" id="doc-tools">
+            <button class="doc-btn" id="doc-undo" data-cmd="undo" title="Undo (Ctrl+Z)" aria-label="Undo">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+              </svg>
+            </button>
+            <button class="doc-btn" id="doc-redo" data-cmd="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>
+              </svg>
+            </button>
+            <span class="doc-tools-sep" aria-hidden="true"></span>
             <button class="doc-btn" data-cmd="bold" title="Bold"><strong>B</strong></button>
             <button class="doc-btn" data-cmd="italic" title="Italic"><em>I</em></button>
             <button class="doc-btn" data-cmd="h1" title="Heading 1">H1</button>
@@ -1723,19 +1760,72 @@ function renderPage(main, page) {
     saveTimer = setTimeout(flushDoc, 700);
   };
 
-  function flushDoc() {
+  /* ---------- undo / redo ----------
+     Every settled edit (debounced flush, drag & drop, slash pick …) pushes
+     the previous document onto the undo stack; Ctrl+Z / Ctrl+Shift+Z (or the
+     toolbar arrows) walk through it. */
+  let undoStack = [];
+  let redoStack = [];
+
+  function syncHistoryButtons() {
+    const u = $("#doc-undo", main);
+    const r = $("#doc-redo", main);
+    if (u) u.disabled = !undoStack.length;
+    if (r) r.disabled = !redoStack.length;
+  }
+
+  function cancelPendingSave() {
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
+  }
+
+  function flushDoc() {
+    cancelPendingSave();
     closeSlash(true);
-    page.content = lines.join("\n");
+    const next = lines.join("\n");
+    if (next !== page.content) {
+      undoStack.push(page.content);
+      if (undoStack.length > 200) undoStack.shift();
+      redoStack.length = 0;
+      page.content = next;
+    }
     syncPageCards(page, page.content);
     save();
     status.textContent = "Saved";
     refreshCards();
+    syncHistoryButtons();
   }
   window.__docFlush = flushDoc;
+
+  function applyHistorySnapshot(content) {
+    lines = content.split("\n");
+    if (!lines.length) lines = [""];
+    page.content = content;
+    renderBlocks();
+    syncPageCards(page, content);
+    save();
+    refreshCards();
+  }
+
+  function undoDoc() {
+    if (!undoStack.length) return;
+    cancelPendingSave();
+    redoStack.push(lines.join("\n"));
+    applyHistorySnapshot(undoStack.pop());
+    status.textContent = "Undone";
+    syncHistoryButtons();
+  }
+
+  function redoDoc() {
+    if (!redoStack.length) return;
+    cancelPendingSave();
+    undoStack.push(lines.join("\n"));
+    applyHistorySnapshot(redoStack.pop());
+    status.textContent = "Redone";
+    syncHistoryButtons();
+  }
 
   /* ---------- slash menu ---------- */
 
@@ -1994,6 +2084,12 @@ function renderPage(main, page) {
       queueSave();
     };
     switch (cmd) {
+      case "undo":
+        undoDoc();
+        return;
+      case "redo":
+        redoDoc();
+        return;
       case "bold":
         document.execCommand("bold");
         save_();
@@ -2084,6 +2180,20 @@ function renderPage(main, page) {
     const txt = e.target.closest?.(".doc-block-text");
     if (!txt) return;
     const wrap = txt.closest(".doc-block");
+
+    /* undo / redo — takes over from the browser's native contenteditable
+       undo, which would desynchronize the block model */
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) redoDoc();
+      else undoDoc();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "y") {
+      e.preventDefault();
+      redoDoc();
+      return;
+    }
 
     if (slash) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -2258,6 +2368,7 @@ function renderPage(main, page) {
   });
 
   renderBlocks();
+  syncHistoryButtons();
 
   /* ---------- toolbar & tabs ---------- */
 
@@ -2277,9 +2388,23 @@ function renderPage(main, page) {
   $("#doc-tab-write", main).onclick = () => setMode("write");
   $("#doc-tab-preview", main).onclick = () => {
     if (saveTimer) flushDoc();
-    preview.innerHTML = renderDoc(page.content);
+    preview.innerHTML =
+      renderDoc(page.content) + previewCardsHtml(nodeCards(page.id));
     setMode("preview");
   };
+  /* click (or Enter) flips a preview flashcard, like in a study session */
+  preview.addEventListener("click", (e) => {
+    const pc = e.target.closest?.(".preview-card");
+    if (pc) pc.classList.toggle("revealed");
+  });
+  preview.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const pc = e.target.closest?.(".preview-card");
+    if (pc) {
+      e.preventDefault();
+      pc.classList.toggle("revealed");
+    }
+  });
 
   /* ---------- derived cards panel ---------- */
 
@@ -2379,6 +2504,9 @@ function renderPage(main, page) {
   /* test hooks */
   window.__doc.editor = {
     getLines: () => lines.slice(),
+    undo: undoDoc,
+    redo: redoDoc,
+    history: () => ({ undo: undoStack.length, redo: redoStack.length }),
     setLines: (arr) => {
       lines = arr.slice();
       renderBlocks();
