@@ -4223,6 +4223,50 @@ $("#restore-file").addEventListener("change", (e) => {
   e.target.value = "";
 });
 
+/* resizable sidebar */
+const SIDEBAR_MIN = 200;
+const SIDEBAR_MAX = 480;
+const SIDEBAR_DEFAULT = 250;
+
+function setSidebarWidth(w) {
+  w = Math.round(Number(w));
+  if (!Number.isFinite(w)) w = SIDEBAR_DEFAULT;
+  w = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w));
+  document.documentElement.style.setProperty("--sidebar-w", `${w}px`);
+  return w;
+}
+
+function resetSidebarWidth() {
+  localStorage.removeItem("remflash.sidebarW");
+  document.documentElement.style.setProperty("--sidebar-w", `${SIDEBAR_DEFAULT}px`);
+}
+
+{
+  const saved = parseInt(localStorage.getItem("remflash.sidebarW"), 10);
+  if (Number.isFinite(saved)) setSidebarWidth(saved);
+}
+
+$("#sidebar-resizer").addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  const startX = e.clientX;
+  const startW = $(".sidebar").getBoundingClientRect().width || SIDEBAR_DEFAULT;
+  const onMove = (ev) => {
+    const w = setSidebarWidth(startW + (ev.clientX - startX));
+    localStorage.setItem("remflash.sidebarW", String(w));
+  };
+  const onUp = () => {
+    document.body.classList.remove("resizing");
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+  };
+  document.body.classList.add("resizing");
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+});
+$("#sidebar-resizer").addEventListener("dblclick", resetSidebarWidth);
+
+window.__ui = { setSidebarWidth, resetSidebarWidth };
+
 $("#pomo-dock").onclick = () => {
   const pop = $("#pomo-pop");
   pop.hidden = !pop.hidden;

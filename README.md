@@ -143,7 +143,9 @@ choice, lists), CSV, and more — with a live preview before anything is saved.
 ## Backups
 
 Everything in Flashy lives on your device, so keep a backup. The slim **rail
-right of the sidebar** is always visible and has you covered:
+at the sidebar's edge** floats there unobtrusively and is always visible —
+and if you need more room for your library, just **drag the sidebar's edge**
+to resize it (double-click the edge to reset):
 
 - **Floppy button** — saves a backup *immediately*: one dated file
   (`flashy-backup-2024-05-01-1423.json`) written straight into your Flashy
