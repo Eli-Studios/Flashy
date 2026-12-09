@@ -58,8 +58,10 @@ the card's **ruled lines**, like notes on real paper.
 3. Open `index.html` in your browser. That's it — start adding cards.
 
 > ⚠️ **On Android?** Opening `index.html` straight from a device folder (via a
-> file manager) hands Chrome a blocked context: saving is disabled. Flashy
-> still runs and tells you so, but for keeping your progress use **Option 2**
+> file manager) hands Chrome a blocked `content://` context: saving is
+> disabled, and versioned asset URLs fail there — Flashy falls back to the
+> plain files automatically and tells you about the limits in a banner. For
+> the full experience (styles, saving, everything) use **Option 2**
 > (GitHub Pages) or a small local web-server app instead. See
 > [Phones & tablets](#phones--tablets) below.
 
