@@ -122,6 +122,18 @@ Watch the due pile shrink as your intervals stretch.
 Flashy replaces the classic "deck list" with something better:
 
 - **Folders and pages** — nest knowledge the way you think about it
+- **A real page editor** — pages are documents, not card lists. Write in
+  Markdown with a formatting toolbar (bold, headings, lists, quotes, code,
+  links, dividers), hit *Preview* to see it rendered, and everything
+  auto-saves as you type
+- **Markdown, HTML, CSS & JavaScript — auto-detected.** Plain text is
+  Markdown; a raw HTML block is rendered live in a sandboxed frame, so
+  `<style>` and `<script>` inside it actually run (safely isolated from the
+  app)
+- **Cards grow out of your notes.** A line like `Question >> Answer` is a
+  flashcard, `{{spans like this}}` become cloze deletions, and indented
+  answers turn into multi-answer cards. Edit the document and your cards
+  follow — scheduling is preserved for every card you keep
 - **Drag & drop** — grab a page in the sidebar or Library and drop it into a
   folder, above or below a sibling to reorder, or onto empty space to move it up
 - **Expand / collapse all** with one click

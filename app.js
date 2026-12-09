@@ -215,6 +215,20 @@ function migrate(s) {
       n.order = i;
     });
   }
+
+  /* pages are wiki documents now: synthesize the document from existing cards once */
+  const cardLine = (c) => {
+    if (c.type === "cloze") return `- ${c.front}`;
+    if (String(c.back).includes("\n")) {
+      return `- ${c.front} >>\n${String(c.back).split("\n").map((l) => `  - ${l}`).join("\n")}`;
+    }
+    return `- ${c.front} >> ${c.back}`;
+  };
+  for (const n of s.nodes) {
+    if (n.type !== "page" || typeof n.content === "string") continue;
+    const cs = s.cards.filter((c) => c.nodeId === n.id);
+    n.content = cs.length ? `${cs.map(cardLine).join("\n")}\n` : "";
+  }
 }
 
 function save() {
@@ -1033,7 +1047,311 @@ function renderFolder(main, folder) {
   $("#btn-delete-node", main).onclick = () => deleteNodeDialog(folder);
 }
 
+/* ---------- Wiki page editor ----------
+   Pages are documents: Markdown by default, with raw HTML (including CSS and
+   JavaScript) auto-detected and rendered in a sandboxed frame. Flashcards are
+   derived from the document: a "Q >> A" line is a basic card, {{cloze}} spans
+   create cloze cards. Editing the document keeps the scheduling of matching
+   cards. */
+
+function docSplitBlocks(text) {
+  const lines = String(text || "").split("\n");
+  const blocks = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const fence = line.match(/^\s*```\s*(\S*)\s*$/);
+    if (fence) {
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) {
+        buf.push(lines[i]);
+        i++;
+      }
+      i++;
+      blocks.push({ kind: "code", lang: fence[1].toLowerCase(), text: buf.join("\n") });
+      continue;
+    }
+    if (/^\s*<[a-zA-Z!]/.test(line)) {
+      const first = (line.match(/<([a-zA-Z][a-zA-Z0-9-]*)/) || [])[1];
+      const closeRe = first ? new RegExp(`</\\s*${first}\\s*>`) : null;
+      const buf = [line];
+      i++;
+      let closed = !first || closeRe.test(line);
+      while (i < lines.length && !closed) {
+        buf.push(lines[i]);
+        if (closeRe.test(lines[i])) closed = true;
+        i++;
+      }
+      blocks.push({ kind: "html", text: buf.join("\n") });
+      continue;
+    }
+    const buf = [];
+    while (
+      i < lines.length &&
+      !/^\s*```/.test(lines[i]) &&
+      !/^\s*<[a-zA-Z!]/.test(lines[i])
+    ) {
+      buf.push(lines[i]);
+      i++;
+    }
+    if (buf.length) blocks.push({ kind: "md", text: buf.join("\n") });
+  }
+  return blocks;
+}
+
+function docFrameTheme() {
+  if (state.theme === "light") return { bg: "#ffffff", fg: "#1c1e26" };
+  if (state.theme === "paper") return { bg: "#f7efdd", fg: "#3a3226" };
+  return { bg: "#1b1f27", fg: "#e9ebf1" };
+}
+
+function docFrameDoc(body) {
+  const t = docFrameTheme();
+  return (
+    `<!DOCTYPE html><html><head><meta charset="utf-8"><style>` +
+    `body{font-family:system-ui,sans-serif;background:${t.bg};color:${t.fg};` +
+    `margin:12px;font-size:14px;line-height:1.5}</style></head><body>${body}</body></html>`
+  );
+}
+
+function docFrameAttr(body) {
+  return docFrameDoc(body).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+}
+
+function mdInline(s) {
+  let out = esc(s);
+  out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
+  out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+  out = out.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+  out = out.replace(
+    /!\[([^\]]*)\]\((https?:[^)\s]+)\)/g,
+    '<img class="doc-img" src="$2" alt="$1" />'
+  );
+  out = out.replace(
+    /\[([^\]]+)\]\((https?:[^)\s]+|#[^)\s]*)\)/g,
+    '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
+  );
+  out = out.replace(CLOZE_RE, '<span class="cloze">$1</span>');
+  return out;
+}
+
+function mdBlocks(text) {
+  const lines = text.split("\n");
+  const out = [];
+  let p = [];
+  const flushP = () => {
+    if (p.length) out.push(`<p>${p.map(mdInline).join("<br>")}</p>`);
+    p = [];
+  };
+  for (const line of lines) {
+    const h = line.match(/^(#{1,3})\s+(.*)$/);
+    if (h) {
+      flushP();
+      const lvl = h[1].length + 1; /* # is h2: the page title is the h1 */
+      out.push(`<h${lvl}>${mdInline(h[2])}</h${lvl}>`);
+      continue;
+    }
+    if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
+      flushP();
+      out.push('<hr class="doc-hr" />');
+      continue;
+    }
+    const ul = line.match(/^(\s*)[-*]\s+(.*)$/);
+    if (ul) {
+      flushP();
+      out.push(
+        `<div class="doc-li" style="padding-left:${Math.min(8, ul[1].length / 2) + 0.6}em">${mdInline(ul[2])}</div>`
+      );
+      continue;
+    }
+    const ol = line.match(/^(\s*)\d+[.)]\s+(.*)$/);
+    if (ol) {
+      flushP();
+      out.push(
+        `<div class="doc-li doc-oli" style="padding-left:${Math.min(8, ol[1].length / 2) + 0.6}em">${mdInline(ol[2])}</div>`
+      );
+      continue;
+    }
+    const q = line.match(/^\s*>\s?(.*)$/);
+    if (q) {
+      flushP();
+      out.push(`<blockquote class="doc-quote">${mdInline(q[1])}</blockquote>`);
+      continue;
+    }
+    p.push(line);
+  }
+  flushP();
+  return out.join("\n");
+}
+
+function renderDoc(text) {
+  const parts = [];
+  for (const b of docSplitBlocks(text)) {
+    if (b.kind === "code") {
+      if (b.lang === "css" || b.lang === "style") {
+        parts.push(
+          `<div class="doc-frame-wrap"><iframe class="doc-frame" sandbox="allow-scripts" ` +
+            `srcdoc="${docFrameAttr(`<style>${esc(b.text)}</style><h2>Heading</h2><p>A paragraph to show text styles: <strong>bold</strong>, <em>italic</em> and a <a href="#">link</a>.</p><div class="box">.box element</div>`)}"></iframe></div>`
+        );
+      } else {
+        parts.push(
+          `<pre class="doc-code"${b.lang ? ` data-lang="${esc(b.lang)}"` : ""}><code>${esc(b.text)}</code></pre>`
+        );
+      }
+      continue;
+    }
+    if (b.kind === "html") {
+      parts.push(
+        `<div class="doc-frame-wrap"><iframe class="doc-frame" sandbox="allow-scripts" ` +
+          `srcdoc="${docFrameAttr(b.text)}"></iframe></div>`
+      );
+      continue;
+    }
+    parts.push(mdBlocks(b.text));
+  }
+  return parts.join("\n");
+}
+
+function docExtractCards(text) {
+  const out = [];
+  const lines = String(text || "").split("\n");
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || /^\s*</.test(line)) continue;
+    let T = line.replace(/^\s*(?:[-*]|\d+[.)])\s+/, "").trim();
+    T = stripImportHints(T).trim();
+    if (!T) continue;
+    if (clozeParts(T).length) {
+      pushImportClozes(T, out);
+      continue;
+    }
+    if (/^(#{1,3}\s|>\s?)/.test(T)) continue;
+    const lm = T.match(/^(.{2,}?)\s*(>>|==|::)\s*(.*)$/);
+    if (!lm) continue;
+    const front = stripInlineMd(lm[1]).trim();
+    let back = stripInlineMd(lm[3]).trim();
+    if (!back) {
+      const items = [];
+      let j = i + 1;
+      while (j < lines.length && !/^\s*$/.test(lines[j]) && /^\s+/.test(lines[j])) {
+        items.push(
+          stripImportHints(lines[j].replace(/^\s*(?:[-*]|\d+[.)])\s+/, "")).trim()
+        );
+        j++;
+      }
+      if (items.length) {
+        i = j - 1;
+        const clean = items.map((s2) => stripInlineMd(s2).trim()).filter(Boolean);
+        if (items.some((s2) => s2.includes("**"))) {
+          let ci = items.findIndex((s2) => s2.includes("**"));
+          if (ci === -1) ci = 0;
+          back = clean.map((s2, k) => (k === ci ? `\u2713 ${s2}` : s2)).join("\n");
+        } else {
+          back = clean.map((s2, k) => (clean.length > 1 ? `${k + 1}. ${s2}` : s2)).join("\n");
+        }
+      }
+    }
+    if (front && back) out.push({ type: "basic", front, back });
+  }
+  return out;
+}
+
+function syncPageCards(page, text) {
+  const parsed = docExtractCards(text);
+  const sig = (c) => `${c.type}\u0000${c.front}\u0000${c.clozeIndex ?? ""}`;
+  const pool = new Map();
+  for (const c of nodeCards(page.id)) {
+    const k = sig(c);
+    if (!pool.has(k)) pool.set(k, []);
+    pool.get(k).push(c);
+  }
+  const keptIds = [];
+  const fresh = [];
+  for (const pcard of parsed) {
+    const bucket = pool.get(sig(pcard));
+    let card;
+    if (bucket && bucket.length) {
+      card = bucket.shift();
+      if (card.type === "basic" && card.back !== pcard.back) card.back = pcard.back;
+    } else {
+      card = {
+        id: uid(),
+        nodeId: page.id,
+        type: pcard.type,
+        front: pcard.front,
+        back: pcard.back ?? "",
+        clozeIndex: pcard.clozeIndex ?? null,
+        typeAnswer: undefined,
+        ease: 2.5,
+        interval: 0,
+        due: 0,
+        reps: 0,
+        lapses: 0,
+      };
+      fresh.push(card);
+    }
+    keptIds.push(card.id);
+  }
+  state.cards = [
+    ...state.cards.filter((c) => c.nodeId !== page.id || keptIds.includes(c.id)),
+    ...fresh,
+  ];
+  return { total: parsed.length, added: fresh.length };
+}
+
+function docReplace(ta, start, end, insert, selStart, selEnd) {
+  ta.value = ta.value.slice(0, start) + insert + ta.value.slice(end);
+  ta.selectionStart = selStart ?? start + insert.length;
+  ta.selectionEnd = selEnd ?? ta.selectionStart;
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
+  ta.focus();
+}
+
+function docToolbarCmd(ta, cmd) {
+  const s = ta.selectionStart;
+  const e = ta.selectionEnd;
+  const sel = ta.value.slice(s, e);
+  const wrap = (pre, post, placeholder) => {
+    const inner = sel || placeholder;
+    docReplace(ta, s, e, pre + inner + post, s + pre.length, s + pre.length + inner.length);
+  };
+  const linePrefix = (prefix, numbered) => {
+    const ls = ta.value.lastIndexOf("\n", s - 1) + 1;
+    let le = ta.value.indexOf("\n", e);
+    if (le === -1) le = ta.value.length;
+    let n = 1;
+    const lines = ta.value.slice(ls, le).split("\n").map((l) => {
+      const stripped = l.replace(/^(\s*)(?:[-*]|\d+[.)]|#{1,3}|>\s?)\s+/, "$1");
+      return numbered ? `${prefix.replace("#", String(n++))}${stripped}` : `${prefix}${stripped}`;
+    });
+    docReplace(ta, ls, le, lines.join("\n"), ls, ls + lines.join("\n").length);
+  };
+  switch (cmd) {
+    case "bold": return wrap("**", "**", "bold text");
+    case "italic": return wrap("*", "*", "italic text");
+    case "code": return wrap("`", "`", "code");
+    case "cloze": return wrap("{{", "}}", "cloze deletion");
+    case "link": return wrap("[", "](https://example.com)", "link text");
+    case "h1": return linePrefix("# ");
+    case "h2": return linePrefix("## ");
+    case "h3": return linePrefix("### ");
+    case "ul": return linePrefix("- ");
+    case "ol": return linePrefix("#. ", true);
+    case "quote": return linePrefix("> ");
+    case "card": return wrap("", " >> ", "answer");
+    case "hr": return wrap("\n---\n", "", "");
+  }
+}
+
 function renderPage(main, page) {
+  if (typeof page.content !== "string") page.content = "";
   const cards = nodeCards(page.id);
   const n = cards.filter((c) => isDue(c) || isNew(c)).length;
   const allStudied = cards.length > 0 && n === 0;
@@ -1045,15 +1363,14 @@ function renderPage(main, page) {
       <div class="view-header">
         <div>
           <h1>${pageIconHtml()} ${esc(page.name)}</h1>
-          <p class="subtitle">${cards.length} card${cards.length === 1 ? "" : "s"} \u00b7 ${
+          <p class="subtitle" id="doc-subtitle">${cards.length} card${cards.length === 1 ? "" : "s"} \u00b7 ${
     allStudied ? "all studied" : `${n} to study`
   }</p>
         </div>
         <div class="actions">
-          <button class="btn btn-primary" id="btn-study" ${
-            cards.length ? "" : "disabled"
-          }>${allStudied ? "🔁 Study again" : "\u25b6 Study"}</button>
-          <button class="btn btn-ghost" id="btn-add-card">+ Add card</button>
+          <button class="btn btn-primary" id="btn-study" ${cards.length ? "" : "disabled"}>${
+    allStudied ? "\ud83d\udd01 Study again" : "\u25b6 Study"
+  }</button>
           <button class="btn btn-ghost ${page.typeAnswer ? "toggled" : ""}" id="btn-type"
                   title="Type-answer mode for this page: Default (follow global) \u2192 On \u2192 Off">
             \u2328 Type answers: ${
@@ -1065,45 +1382,119 @@ function renderPage(main, page) {
         </div>
       </div>
 
-      <div class="card-list" id="card-list"></div>
+      <div class="doc-editor">
+        <div class="doc-toolbar">
+          <div class="doc-tabs">
+            <button class="doc-tab active" id="doc-tab-write">Write</button>
+            <button class="doc-tab" id="doc-tab-preview">Preview</button>
+          </div>
+          <div class="doc-tools" id="doc-tools">
+            <button class="doc-btn" data-cmd="bold" title="Bold"><strong>B</strong></button>
+            <button class="doc-btn" data-cmd="italic" title="Italic"><em>I</em></button>
+            <button class="doc-btn" data-cmd="h1" title="Heading 1">H1</button>
+            <button class="doc-btn" data-cmd="h2" title="Heading 2">H2</button>
+            <button class="doc-btn" data-cmd="h3" title="Heading 3">H3</button>
+            <button class="doc-btn" data-cmd="ul" title="Bullet list">\u2022 List</button>
+            <button class="doc-btn" data-cmd="ol" title="Numbered list">1. List</button>
+            <button class="doc-btn" data-cmd="quote" title="Quote">\u201c\u201d</button>
+            <button class="doc-btn" data-cmd="code" title="Inline code">&lt;/&gt;</button>
+            <button class="doc-btn" data-cmd="link" title="Link">Link</button>
+            <button class="doc-btn" data-cmd="hr" title="Divider">\u2500\u2500</button>
+            <button class="doc-btn" data-cmd="cloze" title="Cloze deletion">{{...}}</button>
+            <button class="doc-btn" data-cmd="card" title="Flashcard: question &gt;&gt; answer">&gt;&gt;</button>
+          </div>
+          <span class="doc-status" id="doc-status">Saved</span>
+        </div>
+        <textarea class="doc-text" id="doc-text" spellcheck="true" placeholder="Write your page in Markdown \u2014 headings, lists, **bold**, links, code. A line like &#39;Question &gt;&gt; Answer&#39; becomes a flashcard, {{spans}} become cloze deletions. Raw HTML with CSS and JavaScript is auto-detected and rendered."></textarea>
+        <div class="doc-preview" id="doc-preview" hidden></div>
+      </div>
+
+      <details class="doc-cards" ${cards.length ? "" : "hidden"}>
+        <summary id="doc-cards-summary">${cards.length} card${cards.length === 1 ? "" : "s"} from this page</summary>
+        <div class="card-list" id="doc-card-list"></div>
+      </details>
     </div>`;
 
-  const list = $("#card-list", main);
-  if (!cards.length) {
-    list.innerHTML = `<div class="empty">This page is empty.<br>Click \u201cAdd card\u201d to create your first card.</div>`;
-  }
-  for (const card of cards) {
-    const st = cardStatus(card);
-    const row = document.createElement("div");
-    row.className = "card-row";
-    row.innerHTML = `
-      <span class="front">${renderSide(card.front)}</span>
-      <span class="due-tag ${st.cls}">${st.label}</span>`;
-    if (card.typeAnswer !== undefined) {
-      const flag = document.createElement("span");
-      flag.className = "card-flag " + (card.typeAnswer ? "on" : "off");
-      flag.textContent = "\u2328";
-      flag.title = `Type answer: ${card.typeAnswer ? "On" : "Off"} (card override)`;
-      row.appendChild(flag);
+  const ta = $("#doc-text", main);
+  const preview = $("#doc-preview", main);
+  const status = $("#doc-status", main);
+  ta.value = page.content;
+  let saveTimer = null;
+
+  const refreshCards = () => {
+    const cs = nodeCards(page.id);
+    const nn = cs.filter((c) => isDue(c) || isNew(c)).length;
+    const as = cs.length > 0 && nn === 0;
+    $("#doc-subtitle", main).textContent = `${cs.length} card${
+      cs.length === 1 ? "" : "s"
+    } \u00b7 ${as ? "all studied" : `${nn} to study`}`;
+    const details = $(".doc-cards", main);
+    details.hidden = !cs.length;
+    $("#doc-cards-summary", main).textContent = `${cs.length} card${
+      cs.length === 1 ? "" : "s"
+    } from this page`;
+    const list = $("#doc-card-list", main);
+    list.innerHTML = "";
+    for (const card of cs) {
+      const st = cardStatus(card);
+      const row = document.createElement("div");
+      row.className = "card-row";
+      row.innerHTML = `<span class="front">${renderSide(card.front)}</span>` +
+        `<span class="due-tag ${st.cls}">${st.label}</span>`;
+      list.appendChild(row);
     }
-    const edit = document.createElement("button");
-    edit.className = "icon-btn";
-    edit.title = "Edit card";
-    edit.textContent = "\u270f\ufe0f";
-    edit.onclick = () => editCardDialog(card);
-    row.appendChild(edit);
-    row.style.cursor = "pointer";
-    row.onclick = (e) => {
-      if (e.target === edit) return;
-      editCardDialog(card);
-    };
-    list.appendChild(row);
+    const bs = $("#btn-study", main);
+    bs.disabled = !cs.length;
+    bs.textContent = as ? "\ud83d\udd01 Study again" : "\u25b6 Study";
+  };
+
+  const queueSave = () => {
+    status.textContent = "Editing\u2026";
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(flushDoc, 700);
+  };
+
+  function flushDoc() {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    page.content = ta.value;
+    syncPageCards(page, ta.value);
+    save();
+    status.textContent = "Saved";
+    refreshCards();
   }
+  window.__docFlush = flushDoc;
+
+  ta.addEventListener("input", queueSave);
+  ta.addEventListener("blur", () => {
+    if (saveTimer) flushDoc();
+  });
+
+  for (const b of $$("#doc-tools .doc-btn", main)) {
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", () => docToolbarCmd(ta, b.dataset.cmd));
+  }
+
+  const setMode = (m) => {
+    const write = m === "write";
+    $("#doc-tab-write", main).classList.toggle("active", write);
+    $("#doc-tab-preview", main).classList.toggle("active", !write);
+    $("#doc-tools", main).style.display = write ? "" : "none";
+    ta.hidden = !write;
+    preview.hidden = write;
+  };
+  $("#doc-tab-write", main).onclick = () => setMode("write");
+  $("#doc-tab-preview", main).onclick = () => {
+    if (saveTimer) flushDoc();
+    preview.innerHTML = renderDoc(page.content);
+    setMode("preview");
+  };
 
   bindBack(main);
   bindCrumbs(main);
   $("#btn-study", main).onclick = () => startSession(page.id, allStudied);
-  $("#btn-add-card", main).onclick = () => addCardDialog(page.id);
   $("#btn-type", main).onclick = () => {
     page.typeAnswer =
       page.typeAnswer === undefined ? true : page.typeAnswer === true ? false : undefined;
@@ -1120,6 +1511,8 @@ function renderPage(main, page) {
   $("#btn-rename", main).onclick = () => renameNodeDialog(page);
   $("#btn-delete-node", main).onclick = () => deleteNodeDialog(page);
 }
+
+window.__doc = { docExtractCards, syncPageCards, renderDoc, docToolbarCmd };
 
 /* ---------- Review ---------- */
 
@@ -1749,13 +2142,6 @@ document.addEventListener("keydown", (e) => {
       return gradeCard(currentCard(), Number(e.key) - 1);
     }
   }
-  if (view.name === "node" && e.key.toLowerCase() === "a" && !e.ctrlKey && !e.metaKey) {
-    const node = getNode(view.nodeId);
-    if (node?.type === "page") {
-      e.preventDefault();
-      addCardDialog(view.nodeId);
-    }
-  }
 });
 
 /* ---------- Dialogs ---------- */
@@ -1775,7 +2161,6 @@ modalForm.addEventListener("submit", (e) => {
   const action = modalForm.dataset.action;
   if (action === "new-node") submitNewNode();
   else if (action === "rename-node") submitRenameNode();
-  else if (action === "card") submitCard();
   else if (action === "exam") submitExam();
   else if (action === "pomo-settings") submitPomoSettings();
   else if (action === "import") submitImport();
@@ -1907,257 +2292,6 @@ function deleteNodeDialog(node) {
   };
 }
 
-function addCardDialog(pageId) {
-  openModal(`
-    <div class="modal-inner">
-      <h2>Add card</h2>
-      <div class="field">
-        <div class="seg" id="type-seg">
-          <button type="button" data-type="basic" class="active">Basic</button>
-          <button type="button" data-type="cloze">Cloze</button>
-        </div>
-      </div>
-      <div class="field" data-for="front">
-        <label for="f-front">Front</label>
-        <textarea id="f-front" name="front" placeholder="Question…"></textarea>
-        <div class="error">The front cannot be empty.</div>
-      </div>
-      <div class="field" data-for="back">
-        <label for="f-back">Back</label>
-        <textarea id="f-back" name="back" placeholder="Answer…"></textarea>
-        <div class="error">The back cannot be empty.</div>
-      </div>
-      <p class="cloze-tip" hidden>Wrap the hidden part in <code>{{double braces}}</code>.<br>
-        Example: <code>The capital of France is {{Paris}}</code> — one card is created per cloze.</p>
-      <div class="field">
-        <label>Type answer</label>
-        <div class="seg seg-3" id="ta-seg">
-          <button type="button" data-ta="default" class="active">Default</button>
-          <button type="button" data-ta="on">On</button>
-          <button type="button" data-ta="off">Off</button>
-        </div>
-        <div class="field-note">“Default” follows the page setting, which follows the global one.</div>
-      </div>
-      <div class="modal-actions">
-        <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
-        <button type="submit" class="btn btn-primary">Add card</button>
-      </div>
-    </div>`);
-  modalForm.dataset.action = "card";
-  modalForm.dataset.pageId = pageId;
-  modalForm.dataset.editing = "";
-  modalForm.dataset.type = "basic";
-  modalForm.dataset.ta = "default";
-
-  const seg = $("#type-seg", modalForm);
-  seg.onclick = (e) => {
-    const btn = e.target.closest("[data-type]");
-    if (!btn) return;
-    modalForm.dataset.type = btn.dataset.type;
-    $$("button", seg).forEach((b) => b.classList.toggle("active", b === btn));
-    syncCardFields();
-  };
-  syncCardFields();
-  $("#ta-seg", modalForm).onclick = (e) => {
-    const btn = e.target.closest("[data-ta]");
-    if (!btn) return;
-    modalForm.dataset.ta = btn.dataset.ta;
-    $$("#ta-seg button", modalForm).forEach((b) =>
-      b.classList.toggle("active", b === btn)
-    );
-  };
-  $("#btn-cancel", modalForm).onclick = () => modal.close();
-}
-
-function editCardDialog(card) {
-  addCardDialog(card.nodeId);
-  modalForm.dataset.editing = card.id;
-  modalForm.dataset.type = card.type;
-  $("#type-seg button[data-type='basic']", modalForm).classList.toggle("active", card.type === "basic");
-  $("#type-seg button[data-type='cloze']", modalForm).classList.toggle("active", card.type === "cloze");
-  if (card.type === "cloze") {
-    modalForm.elements.front.value = card.front;
-  } else {
-    modalForm.elements.front.value = card.front;
-    modalForm.elements.back.value = card.back;
-  }
-  modalForm.dataset.ta =
-    card.typeAnswer === undefined ? "default" : card.typeAnswer ? "on" : "off";
-  $$("#ta-seg button", modalForm).forEach((b) =>
-    b.classList.toggle("active", b.dataset.ta === modalForm.dataset.ta)
-  );
-  syncCardFields();
-  $(".modal-inner h2", modalForm).textContent = "Edit card";
-  $('button[type="submit"]', modalForm).textContent = "Save card";
-}
-
-function syncCardFields() {
-  const cloze = modalForm.dataset.type === "cloze";
-  $('[data-for="back"]', modalForm).hidden = cloze;
-  $(".cloze-tip", modalForm).hidden = !cloze;
-  $('[data-for="front"] label', modalForm).textContent = cloze
-    ? "Text with cloze deletions"
-    : "Front";
-  $('[data-for="front"] textarea', modalForm).placeholder = cloze
-    ? "The capital of France is {{Paris}}"
-    : "Question…";
-}
-
-function submitCard() {
-  const pageId = modalForm.dataset.pageId;
-  const editing = modalForm.dataset.editing;
-  const type = modalForm.dataset.type;
-  const front = modalForm.elements.front.value.trim();
-  const back = modalForm.elements.back.value.trim();
-  const taValue =
-    modalForm.dataset.ta === "on" ? true : modalForm.dataset.ta === "off" ? false : undefined;
-
-  if (type === "cloze") {
-    const parts = clozeParts(front);
-    if (!fieldErr("front", !front || !parts.length)) return;
-  } else {
-    const okFront = fieldErr("front", !front);
-    const okBack = fieldErr("back", !back);
-    if (!okFront || !okBack) return;
-  }
-
-  if (editing) {
-    const card = state.cards.find((c) => c.id === editing);
-    if (card) {
-      if (type === "cloze") {
-        Object.assign(card, {
-          type,
-          front,
-          back: clozeParts(front)[0],
-          clozeIndex: 0,
-          typeAnswer: taValue,
-        });
-      } else {
-        Object.assign(card, { type, front, back, typeAnswer: taValue });
-      }
-    }
-    toast("Card updated");
-  } else if (type === "cloze") {
-    const parts = clozeParts(front);
-    parts.forEach((part, idx) => {
-      state.cards.push({
-        id: uid(),
-        nodeId: pageId,
-        type: "cloze",
-        front,
-        back: part,
-        clozeIndex: idx,
-        typeAnswer: taValue,
-        ease: 2.5,
-        interval: 0,
-        due: 0,
-        reps: 0,
-        lapses: 0,
-      });
-    });
-    toast(`Added ${parts.length} cloze card${parts.length === 1 ? "" : "s"}`);
-  } else {
-    state.cards.push({
-      id: uid(),
-      nodeId: pageId,
-      type: "basic",
-      front,
-      back,
-      clozeIndex: 0,
-      typeAnswer: taValue,
-      ease: 2.5,
-      interval: 0,
-      due: 0,
-      reps: 0,
-      lapses: 0,
-    });
-    toast("Card added");
-  }
-
-  save();
-  modal.close();
-  render();
-}
-
-function examDialog(exam = null) {
-  openModal(`
-    <div class="modal-inner">
-      <h2>${exam ? "Edit exam" : "New exam"}</h2>
-      <p class="subtitle" style="margin:-0.75rem 0 1rem;">
-        New cards are paced day by day, and reviews are pulled in before the
-        exam so everything is fresh.
-      </p>
-      <div class="field">
-        <label for="f-subject">Subject</label>
-        <input id="f-subject" name="subject" placeholder="e.g. History final" value="${
-          exam ? esc(exam.subject) : ""
-        }" autocomplete="off" />
-        <div class="error">Please enter a subject.</div>
-      </div>
-      <div class="field">
-        <label for="f-exam">Date</label>
-        <input type="date" id="f-exam" name="exam" value="${exam ? exam.date : ""}" />
-        <div class="error">Please pick a date.</div>
-      </div>
-      <div class="modal-actions">
-        <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
-        <button type="submit" class="btn btn-primary">${exam ? "Save" : "Create exam"}</button>
-      </div>
-    </div>`);
-  modalForm.dataset.action = "exam";
-  modalForm.dataset.editing = exam ? exam.id : "";
-  $("#btn-cancel", modalForm).onclick = () => modal.close();
-}
-
-function submitExam() {
-  const subject = modalForm.elements.subject.value.trim();
-  const date = modalForm.elements.exam.value;
-  const okSubject = fieldErr("subject", !subject);
-  const okDate = fieldErr("exam", !date);
-  if (!okSubject || !okDate) return;
-
-  if (modalForm.dataset.editing) {
-    const exam = getExam(modalForm.dataset.editing);
-    if (exam) {
-      exam.subject = subject;
-      exam.date = date;
-    }
-    save();
-    modal.close();
-    render();
-    toast("Exam updated");
-  } else {
-    const exam = { id: uid(), subject, date, pageIds: [], cardIds: [] };
-    state.exams.push(exam);
-    save();
-    modal.close();
-    setView({ name: "exam", examId: exam.id });
-    render();
-    toast("Exam created — now assign pages or cards");
-  }
-}
-
-function deleteExamDialog(exam) {
-  openModal(`
-    <div class="modal-inner">
-      <h2>Delete “${esc(exam.subject)}”?</h2>
-      <p class="subtitle">Assigned pages and cards stay untouched. This cannot be undone.</p>
-      <div class="modal-actions">
-        <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
-        <button type="button" class="btn btn-danger" id="btn-confirm">Delete exam</button>
-      </div>
-    </div>`);
-  modalForm.dataset.action = "";
-  $("#btn-cancel", modalForm).onclick = () => modal.close();
-  $("#btn-confirm", modalForm).onclick = () => {
-    state.exams = state.exams.filter((e) => e.id !== exam.id);
-    save();
-    modal.close();
-    setView({ name: "home", examId: null });
-    render();
-    toast("Exam deleted");
-  };
-}
 
 /* ---------- Import (RemNote exports & friends) ---------- */
 
