@@ -69,10 +69,17 @@ git clone https://github.com/Eli-Studios/Flashy.git
 ## Studying
 
 Press **Study** on any page or folder and Flashy runs you through everything
-that's due. Reveal the answer and four large grade buttons appear in the
-middle of the page — Flashy already **pre-selects the one you'll most likely
-need** (Good for healthy cards, Hard for cards that keep slipping), so you
-just hit **Enter** to confirm, or press **←/→** (or click) to pick another:
+that's due — the counter only moves for cards you've truly finished, and a
+card graded *Again* comes back later without inflating it. Reveal the answer
+and four large grade buttons appear in the middle of the page — Flashy
+already **pre-selects the one you'll most likely need**, so you just hit
+**Enter** to confirm, or press **←/→** (or click) to pick another.
+The suggestion follows how you're actually doing:
+
+- Typed the answer and got it wrong? → **Again** is pre-selected
+- Failed this card earlier in the session, or it keeps slipping? → **Hard**
+- A mature card you haven't stumbled on in weeks? → **Easy**
+- Everything else → **Good**
 
 | Grade | What happens |
 |-------|--------------|
@@ -149,9 +156,13 @@ Flashy replaces the classic "deck list" with something better:
   below the page and stays visible while you scroll a long document — and it
   only exists while you're actually in a page. Full **undo / redo** included
   (Ctrl+Z / Ctrl+Shift+Z, or the arrow buttons in the toolbar)
-- **A preview that studies with you.** Switch to *Preview* and every
-  flashcard on the page appears as a real study card — question first,
-  click it to flip to the answer, exactly like in a learning session
+- **A preview that studies with you.** Switch to *Preview* and the editor
+  steps aside: you see only the flashcards, each one a real study card —
+  question first, click it to flip to the answer, exactly like in a learning
+  session
+- **A collapsible cards view while you write.** Below the editor lives a
+  *Flashcards from this page* section — collapsed by default, one click to
+  expand, and it shows every derived card the way you'll meet it in review
 - **Markdown, HTML, CSS & JavaScript — auto-detected.** Plain text is
   Markdown; a raw HTML block is rendered live in a sandboxed frame, so
   `<style>` and `<script>` inside it actually run (safely isolated from the

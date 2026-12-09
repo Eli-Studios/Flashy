@@ -1011,11 +1011,21 @@ button.crumb:hover { background: var(--surface-hover); color: var(--text); }
 .review-wrap .grade-btn .key { font-size: 0.8rem; }
 
 .review-wrap .grade-btn.sel {
-  outline: 2.5px solid var(--accent);
-  outline-offset: 2px;
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+  transform: scale(1.05);
+  box-shadow: var(--shadow);
 }
 
-.review-wrap .grade-btn.sel::after { content: none; }
+/* the selected button trades its shortcut hint for an Enter badge */
+.review-wrap .grade-btn.sel .key { display: none; }
+
+.review-wrap .grade-btn.sel::after {
+  content: "\23CE\00A0Enter";
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
 
 .grade-hint {
   text-align: center;
@@ -1504,14 +1514,14 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
    scrolling long documents; it only exists on pages with an editor */
 .doc-toolbar {
   position: sticky;
-  bottom: 0.75rem;
+  bottom: 0.4rem;
   z-index: 30;
   display: flex;
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 0.75rem;
   flex-wrap: wrap;
-  margin-top: 1.1rem;
+  margin-top: 0.9rem;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -1778,6 +1788,37 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 .doc-slash-item:hover, .doc-slash-item.sel { background: var(--surface-hover); }
 .doc-slash-empty { padding: 0.5rem; font-size: 0.82rem; color: var(--text-muted); }
 
+/* collapsible cards view: the derived flashcards shown like a study session;
+   hidden by default while writing, always open in Preview mode */
+.doc-cards-view { margin-top: 0.9rem; }
+
+.doc-cards-view-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 0.3rem 0.2rem;
+  border-radius: var(--radius);
+  text-align: left;
+}
+
+.doc-cards-view-head:hover { color: var(--text); background: var(--surface-hover); }
+
+.doc-cards-view-chevron { display: grid; place-items: center; transition: transform 0.18s ease; }
+.doc-cards-view-chevron svg { width: 13px; height: 13px; }
+.doc-cards-view.open .doc-cards-view-chevron { transform: rotate(0deg); }
+.doc-cards-view:not(.open) .doc-cards-view-chevron { transform: rotate(-90deg); }
+.doc-cards-view:not(.open) .doc-cards-view-body { display: none; }
+
+.doc-cards-view-hint { margin-left: auto; font-weight: 400; font-size: 0.72rem; opacity: 0.75; }
+
 /* derived cards panel */
 .doc-cards { margin-top: 1.1rem; }
 
@@ -1855,8 +1896,6 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 
 /* preview: derived flashcards rendered like a study session — question
    first, click to flip to the answer */
-.preview-cards-head { margin: 1.75rem 0 0.15rem; font-size: 1.15rem; }
-.preview-cards-hint { margin: 0 0 0.9rem; font-size: 0.82rem; }
 .preview-cards-empty { padding: 1rem 0; }
 
 .preview-card {

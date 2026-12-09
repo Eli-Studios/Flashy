@@ -1253,10 +1253,7 @@ function previewCardsHtml(cards) {
   if (!cards.length) {
     return `<div class="preview-cards-empty hint">No flashcards on this page yet \u2014 write a line like <code>Question &gt;&gt; Answer</code> or use <code>{{cloze}}</code>.</div>`;
   }
-  return `
-    <h2 class="preview-cards-head">Flashcards from this page (${cards.length})</h2>
-    <p class="hint preview-cards-hint">Click a card to flip it, like in a study session.</p>
-    ${cards
+  return `${cards
       .map(
         (card) => `
     <div class="preview-card" role="button" tabindex="0" aria-label="Flip flashcard">
@@ -1527,9 +1524,24 @@ function renderPage(main, page) {
         </div>
       </div>
 
-      <div class="doc-editor">
+      <div class="doc-editor" id="doc-editor">
         <div class="doc-surface" id="doc-surface"></div>
-        <div class="doc-preview" id="doc-preview" hidden></div>
+      </div>
+
+      <!-- collapsible cards view: the derived flashcards rendered exactly like
+           a study session (click to flip). Hidden by default while writing;
+           in Preview mode the editor steps aside and only this view remains. -->
+      <div class="doc-cards-view" id="doc-cards-view" hidden>
+        <button type="button" class="doc-cards-view-head" id="doc-cards-view-head" aria-expanded="false">
+          <span class="doc-cards-view-chevron" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                 stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          </span>
+          <span class="doc-cards-view-title">Flashcards from this page</span>
+          <span id="doc-cards-view-count"></span>
+          <span class="doc-cards-view-hint">click a card to flip it, like in a study session</span>
+        </button>
+        <div class="doc-cards-view-body" id="doc-cards-view-body"></div>
       </div>
 
       <!-- floating toolbar: sits below the page, stays visible while scrolling -->
@@ -1584,8 +1596,27 @@ function renderPage(main, page) {
     </div>`;
 
   const surface = $("#doc-surface", main);
-  const preview = $("#doc-preview", main);
+  const editorEl = $("#doc-editor", main);
+  const cardsView = $("#doc-cards-view", main);
+  const cardsViewHead = $("#doc-cards-view-head", main);
+  const cardsViewBody = $("#doc-cards-view-body", main);
   const status = $("#doc-status", main);
+  let writeMode = true;
+  let cardsViewOpen = false; /* the cards view starts hidden while writing */
+
+  /* render the collapsible cards view: collapsed by default in Write mode,
+     always expanded in Preview mode (there it IS the page content) */
+  function refreshCardsView() {
+    const cs = nodeCards(page.id);
+    cardsView.hidden = writeMode && !cs.length;
+    $("#doc-cards-view-count", main).textContent = `${cs.length} card${
+      cs.length === 1 ? "" : "s"
+    }`;
+    const open = writeMode ? cardsViewOpen : true;
+    cardsView.classList.toggle("open", open);
+    cardsViewHead.setAttribute("aria-expanded", String(open));
+    if (open && !cardsView.hidden) cardsViewBody.innerHTML = previewCardsHtml(cs);
+  }
   let lines = page.content.split("\n");
   if (!lines.length) lines = [""];
   let saveTimer = null;
@@ -2369,6 +2400,7 @@ function renderPage(main, page) {
 
   renderBlocks();
   syncHistoryButtons();
+  refreshCardsView();
 
   /* ---------- toolbar & tabs ---------- */
 
@@ -2377,27 +2409,31 @@ function renderPage(main, page) {
     b.addEventListener("click", () => docBlockCmd(b.dataset.cmd));
   }
 
+  cardsViewHead.onclick = () => {
+    cardsViewOpen = !cardsViewOpen;
+    refreshCardsView();
+  };
+
   const setMode = (m) => {
-    const write = m === "write";
-    $("#doc-tab-write", main).classList.toggle("active", write);
-    $("#doc-tab-preview", main).classList.toggle("active", !write);
-    $("#doc-tools", main).style.display = write ? "" : "none";
-    surface.hidden = !write;
-    preview.hidden = write;
+    writeMode = m === "write";
+    $("#doc-tab-write", main).classList.toggle("active", writeMode);
+    $("#doc-tab-preview", main).classList.toggle("active", !writeMode);
+    $("#doc-tools", main).style.display = writeMode ? "" : "none";
+    /* preview shows ONLY the cards view — the editor steps aside completely */
+    editorEl.hidden = !writeMode;
+    refreshCardsView();
   };
   $("#doc-tab-write", main).onclick = () => setMode("write");
   $("#doc-tab-preview", main).onclick = () => {
     if (saveTimer) flushDoc();
-    preview.innerHTML =
-      renderDoc(page.content) + previewCardsHtml(nodeCards(page.id));
     setMode("preview");
   };
-  /* click (or Enter) flips a preview flashcard, like in a study session */
-  preview.addEventListener("click", (e) => {
+  /* click (or Enter) flips a flashcard, like in a study session */
+  cardsViewBody.addEventListener("click", (e) => {
     const pc = e.target.closest?.(".preview-card");
     if (pc) pc.classList.toggle("revealed");
   });
-  preview.addEventListener("keydown", (e) => {
+  cardsViewBody.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
     const pc = e.target.closest?.(".preview-card");
     if (pc) {
@@ -2479,6 +2515,7 @@ function renderPage(main, page) {
     const bs = $("#btn-study", main);
     bs.disabled = !cs.length;
     bs.textContent = as ? "\ud83d\udd01 Study again" : "\u25b6 Study";
+    refreshCardsView();
   };
   refreshCards();
 
@@ -2559,7 +2596,9 @@ function buildAndStart(base, cram, label) {
     queue,
     total: queue.length,
     done: 0,
+    reviews: 0,
     again: 0,
+    grades: {}, /* per-card grades given during this session */
     flipped: false,
     startedAt: Date.now(),
   };
@@ -2903,11 +2942,22 @@ function answerHtml(card) {
   return backAnswerHtml(card);
 }
 
-/* the grade Flashy expects for this card: Good by default, Hard when the
-   card keeps slipping (lapses / low ease) */
+/* Auto-selection, step by step — Flashy picks the grade it expects for this
+   card and pre-highlights it; Enter confirms, ←/→ picks another, 1-4 grade
+   directly. The suggestion follows, in order of confidence:
+   1. a typed answer that was just wrong              → Again
+   2. a typed answer that was just correct            → Good (Easy on mature cards)
+   3. the card failed earlier in this session         → Hard (conservative next step)
+   4. a card that keeps slipping (lapses / low ease)  → Hard
+   5. a mature card (interval ≥ 21 days)              → Easy
+   6. everything else (new & young cards)             → Good */
 function suggestedGrade(card) {
   if (!card) return 2;
+  if (session?.typedOk === false) return 0;
+  if (session?.typedOk === true) return (card.interval ?? 0) >= 21 ? 3 : 2;
+  if (session?.grades?.[card.id] === 0) return 1;
   if (card.reps > 0 && ((card.lapses ?? 0) >= 2 || (card.ease ?? 2.5) < 2.1)) return 1;
+  if ((card.interval ?? 0) >= 21) return 3;
   return 2;
 }
 
@@ -2970,12 +3020,18 @@ function gradeCard(card, grade) {
   });
 
   session.queue.shift();
-  session.done++;
-  /* Pomodoro: count reviews finished inside the current focus round */
+  session.reviews = (session.reviews || 0) + 1;
+  /* Pomodoro: count reviews answered inside the current focus round */
   if (pomo.running && pomo.phase === "work") pomo.studied++;
   if (grade === 0) {
+    /* the card is NOT finished — it comes back later in this session, so it
+       must not bump the counter and can never push it past the session total */
     session.again++;
+    session.grades[card.id] = 0;
     session.queue.splice(Math.min(3, session.queue.length), 0, card.id);
+  } else {
+    session.done++;
+    session.grades[card.id] = grade;
   }
 
   if (!session.queue.length) {
@@ -3271,12 +3327,17 @@ function applyCardEdit(card, front, back, tia) {
 function renderSessionEnd(main) {
   const mins = Math.max(1, Math.round((Date.now() - session.startedAt) / MIN));
   const total = session.done;
+  const reviews = session.reviews || 0;
   main.innerHTML = `
     <div class="review-wrap">
       <div class="session-done">
         <h2>Session complete! 🎉</h2>
-        <p>${total} card${total === 1 ? "" : "s"} reviewed in ${mins} min ·
-           ${session.again} needed repetition</p>
+        <p>${total} card${total === 1 ? "" : "s"} studied in ${mins} min ·
+           ${reviews} review${reviews === 1 ? "" : "s"}${
+             session.again
+               ? ` · ${session.again} needed repetition${session.again === 1 ? "" : "s"}`
+               : ""
+           }</p>
         <button class="btn btn-primary" id="btn-done">Done</button>
       </div>
     </div>`;
