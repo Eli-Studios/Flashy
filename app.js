@@ -272,7 +272,7 @@ function seed() {
     mk(
       page.id,
       "How do you create a card?",
-      "Open a page and click “Add card”. Cloze cards wrap text in {{double braces}}."
+      "Open a page and click “Add card”. Cloze cards wrap text in `backticks`."
     ),
     mk(
       page.id,
@@ -514,16 +514,20 @@ function updateStreak() {
 
 /* ---------- Cloze ---------- */
 
-const CLOZE_RE = /\{\{(.+?)\}\}/g;
+/* Cloze deletions are marked with backticks (a character that almost never
+   appears in normal writing): `the answer`. The old {{double braces}} syntax
+   keeps working for decks created before the change. */
+const CLOZE_RE = /\{\{(.+?)\}\}|`([^`]+)`/g;
 
 function clozeParts(text) {
-  return [...text.matchAll(CLOZE_RE)].map((m) => m[1].trim());
+  return [...text.matchAll(CLOZE_RE)].map((m) => (m[1] ?? m[2]).trim());
 }
 
 function renderSide(text, revealIdx = -1) {
   let i = 0;
   return esc(text)
-    .replace(CLOZE_RE, (_, inner) => {
+    .replace(CLOZE_RE, (_, a, b) => {
+      const inner = a ?? b;
       const idx = i++;
       if (idx === revealIdx) {
         return `<span class="cloze">${esc(inner.trim())}</span>`;
@@ -1154,7 +1158,7 @@ function docFrameAttr(body) {
 
 function mdInline(s) {
   let out = esc(s);
-  out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
+  /* backticks are cloze deletions now — CLOZE_RE below highlights them */
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
   out = out.replace(/~~([^~]+)~~/g, "<del>$1</del>");
@@ -1251,7 +1255,7 @@ function renderDoc(text) {
    learning session — question first, click to flip to the answer side */
 function previewCardsHtml(cards) {
   if (!cards.length) {
-    return `<div class="preview-cards-empty hint">No flashcards on this page yet \u2014 write a line like <code>Question &gt;&gt; Answer</code> or use <code>{{cloze}}</code>.</div>`;
+    return `<div class="preview-cards-empty hint">No flashcards on this page yet \u2014 write a line like <code>Question &gt;&gt; Answer</code> or use <code>\`cloze\`</code>.</div>`;
   }
   return `${cards
       .map(
@@ -1489,7 +1493,7 @@ const DOC_SLASH_ITEMS = [
   ["hr", "Divider", "Horizontal rule"],
   ["card", "Flashcard", "Question >> Answer"],
   ["answer", "Answer item", "multiline flashcard answer"],
-  ["cloze", "Cloze", "{{deletion}}"],
+  ["cloze", "Cloze", "`deletion`"],
 ];
 
 function renderPage(main, page) {
@@ -1573,9 +1577,8 @@ function renderPage(main, page) {
             <button class="doc-btn" data-cmd="ol" title="Numbered list">1. List</button>
             <button class="doc-btn" data-cmd="todo" title="To-do">\u2610</button>
             <button class="doc-btn" data-cmd="quote" title="Quote">\u201c\u201d</button>
-            <button class="doc-btn" data-cmd="code" title="Inline code">&lt;/&gt;</button>
             <button class="doc-btn" data-cmd="link" title="Link">Link</button>
-            <button class="doc-btn" data-cmd="cloze" title="Cloze deletion">{{...}}</button>
+            <button class="doc-btn" data-cmd="cloze" title="Cloze deletion">&#96;...&#96;</button>
             <button class="doc-btn" data-cmd="card" title="Flashcard: question &gt;&gt; answer">&gt;&gt;</button>
             <button class="doc-btn" data-cmd="hr" title="Divider">\u2500\u2500</button>
           </div>
@@ -1925,7 +1928,7 @@ function renderPage(main, page) {
       lines[start] = "Question >> Answer";
       renderBlocks({ line: start, pos: "end" });
     } else if (key === "cloze") {
-      lines[start] = "{{...}}";
+      lines[start] = "`...`";
       renderBlocks({ line: start + 1, pos: "end" });
     } else {
       lines[start] = docBlockPrefix(key) + "";
@@ -2129,11 +2132,8 @@ function renderPage(main, page) {
         document.execCommand("italic");
         save_();
         return;
-      case "code":
-        wrapSelection(txt, "`", "`");
-        return;
       case "cloze":
-        wrapSelection(txt, "{{", "}}");
+        wrapSelection(txt, "`", "`");
         return;
       case "link":
         wrapSelection(txt, "[", "](https://example.com)");
@@ -3300,7 +3300,7 @@ function editCardDialog(card) {
         and is written back into the page it belongs to.
       </p>
       <div class="field">
-        <label for="ec-front">${isCloze ? "Text ({{…}} spans stay cloze deletions)" : "Front (question)"}</label>
+        <label for="ec-front">${isCloze ? "Text (`…` spans stay cloze deletions)" : "Front (question)"}</label>
         <textarea id="ec-front" rows="2">${esc(card.front)}</textarea>
       </div>
       <div class="field">
@@ -3961,18 +3961,18 @@ function remRichToText(rt, byId) {
   for (const el of rt) {
     const key = el && typeof el === "object" && !Array.isArray(el) ? remClozeKey(el) : null;
     if (key && !openCloze) {
-      out += "{{";
+      out += "`";
       openCloze = true;
     } else if (!key && openCloze) {
-      out += "}}";
+      out += "`";
       openCloze = false;
     } else if (key && openCloze && prevKey && key !== prevKey) {
-      out += "}} {{";
+      out += "` `";
     }
     out += remElText(el, byId);
     prevKey = key;
   }
-  if (openCloze) out += "}}";
+  if (openCloze) out += "`";
   return out;
 }
 
@@ -4763,7 +4763,7 @@ function updateImportPreview() {
   const rows = cards
     .slice(0, 4)
     .map((c) => {
-      const raw = c.type === "cloze" ? `{{${c.back}}}` : c.back.replace(/\n/g, " ⏎ ");
+      const raw = c.type === "cloze" ? `\u0060${c.back}\u0060` : c.back.replace(/\n/g, " ⏎ ");
       const back = raw.length > 70 ? `${raw.slice(0, 70)}…` : raw;
       return `<div class="imp-row"><span class="imp-front">${esc(c.front)}</span><span class="imp-sep">→</span><span class="imp-back">${esc(back)}</span></div>`;
     })
@@ -4801,8 +4801,8 @@ function importDialog() {
       </div>
       <div class="field">
         <label for="f-text">…or paste exported text</label>
-        <textarea id="f-text" rows="7" placeholder="- Question >> Answer\n- What is a multi-line card? >>\n  - Its indented bullets are the answer\n- Cloze: the {{mitochondria}} makes ATP"></textarea>
-        <div class="hint">Understands RemNote exports: <code>Q &gt;&gt; A</code>, <code>Q == A</code>, <code>Q → A</code>, multi-line fronts ending in <code>&gt;&gt;</code>, <code>{{cloze}}</code> with <code>{({hints})}</code>, <code>&gt;&gt;1.</code> lists, <code>&gt;&gt;A)</code> choices, <code>::</code> concepts — plus CSV and plain indented Q&amp;A.</div>
+        <textarea id="f-text" rows="7" placeholder="- Question >> Answer\n- What is a multi-line card? >>\n  - Its indented bullets are the answer\n- Cloze: the &#96;mitochondria&#96; makes ATP"></textarea>
+        <div class="hint">Understands RemNote exports: <code>Q &gt;&gt; A</code>, <code>Q == A</code>, <code>Q → A</code>, multi-line fronts ending in <code>&gt;&gt;</code>, <code>&#96;cloze&#96;</code> with <code>{({hints})}</code>, <code>&gt;&gt;1.</code> lists, <code>&gt;&gt;A)</code> choices, <code>::</code> concepts — plus CSV and plain indented Q&amp;A.</div>
       </div>
       <div class="field" id="f-target-field">
         <label for="f-target">Import into</label>

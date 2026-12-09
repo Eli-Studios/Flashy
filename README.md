@@ -176,7 +176,7 @@ Flashy replaces the classic "deck list" with something better:
   `<style>` and `<script>` inside it actually run (safely isolated from the
   app)
 - **Cards grow out of your notes.** A line like `Question >> Answer` is a
-  flashcard, `{{spans like this}}` become cloze deletions, and indented
+  flashcard, `` `spans like this` `` become cloze deletions, and indented
   answers turn into multi-answer cards. Press **Enter** at the end of a card
   line and the editor hands you indented answer items — one per line — for a
   proper multiline flashcard. Edit the document and your cards follow —
@@ -198,7 +198,7 @@ vanishing. Flashy also reads each item's **creation date** and places your
 imported folders and pages **oldest first**, so the outline you built over the
 years appears in the order you actually created it.
 
-You can also import plain text (`Q >> A`, cloze `{{deletions}}`, multiple
+You can also import plain text (`Q >> A`, cloze `` `deletions` ``, multiple
 choice, lists), CSV, and more — with a live preview before anything is saved.
 Multiline answers come along too: write `Front >>` and put the answer items on
 the following lines, and they import as one multi-answer card.
