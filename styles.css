@@ -1179,3 +1179,98 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
   .flashcard .content { font-size: 1.2rem; }
   .grade-row { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* ---------- Pomodoro focus timer ---------- */
+
+.pomo {
+  position: fixed;
+  right: 1.1rem;
+  bottom: 1.1rem;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.pomo-pill {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.45rem 0.85rem;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+
+.pomo-pill:hover { border-color: var(--accent); }
+
+.pomo-ico { width: 15px; height: 15px; flex: none; }
+
+.pomo-pill-time {
+  font-size: 0.83rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pomo-card {
+  width: 252px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.pomo.min .pomo-card { display: none; }
+
+.pomo-head { display: flex; align-items: center; gap: 0.45rem; }
+
+.pomo-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.pomo[data-phase="brk"] .pomo-dot,
+.pomo[data-phase="longBrk"] .pomo-dot { background: var(--good); }
+
+.pomo.running .pomo-dot { animation: pomo-pulse 1.6s ease-in-out infinite; }
+
+@keyframes pomo-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+.pomo-phase { font-weight: 700; font-size: 0.92rem; flex: 1; }
+
+.pomo-cycle { color: var(--text-muted); font-size: 0.74rem; }
+
+.pomo-time {
+  font-size: 2.3rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.pomo-meta { color: var(--text-muted); font-size: 0.8rem; }
+
+.pomo .progress { margin: 0; }
+
+.pomo-actions { display: flex; align-items: center; gap: 0.45rem; }
+
+.pomo-actions .btn-primary { flex: 1; }
+
+@media (max-width: 720px) {
+  .pomo { right: 0.7rem; bottom: 0.7rem; }
+  .pomo-card { width: min(252px, calc(100vw - 1.4rem)); }
+}

@@ -94,6 +94,20 @@ Big test coming? Go to **Exams**, give it a date and a subject, and assign
 your decks. Flashy keeps a countdown on your home screen so you always know
 how long you have — and which decks to prioritize.
 
+## Focus timer (Pomodoro)
+
+Studying works best in short, focused sprints with real breaks in between —
+breaks are when your brain consolidates what you just reviewed. Flashy has a
+focus timer built right in:
+
+- Click the **timer pill in the bottom-right corner** and hit *Start focus*
+- A round is 25 minutes of studying, then a 5-minute break — after four
+  rounds you've earned a long 15-minute break (all adjustable)
+- The timer counts **how many cards you finish per round**, so you can see
+  what each sprint actually did for your memory
+- A gentle sound and a notification let you know when a round ends
+- The **Stats** page tracks your focus rounds, minutes, and cards per day
+
 ## Statistics
 
 The **Stats** page shows how your memory is actually doing: how much you've

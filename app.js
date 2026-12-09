@@ -129,6 +129,7 @@ function defaults() {
     exams: [],
     streak: 0,
     lastStudyDay: null,
+    pomo: pomoDefaults(),
     log: [],
   };
 }
@@ -171,6 +172,8 @@ function migrate(s) {
       }
     }
   }
+  s.pomo = { ...pomoDefaults(), ...(s.pomo || {}) };
+  if (!s.pomo.history || typeof s.pomo.history !== "object") s.pomo.history = {};
   delete s.decks;
   for (const c of s.cards) {
     if (c.deckId !== undefined) {
@@ -526,6 +529,7 @@ function render() {
   else if (view.name === "stats") renderStats(main);
   else if (view.name === "review") renderReview(main);
   if (viewChanged) main.scrollTop = 0;
+  pomoSync();
   renderedView = { ...view };
 }
 
@@ -1486,6 +1490,8 @@ function gradeCard(card, grade) {
 
   session.queue.shift();
   session.done++;
+  /* Pomodoro: count reviews finished inside the current focus round */
+  if (pomo.running && pomo.phase === "work") pomo.studied++;
   if (grade === 0) {
     session.again++;
     session.queue.splice(Math.min(3, session.queue.length), 0, card.id);
@@ -1590,6 +1596,16 @@ function renderStats(main) {
     i === 0 ? "Today" : dayLabel(todayStart + i * DAY)
   );
 
+  /* focus: pomodoro rounds over the last 7 days */
+  const FOCUS_DAYS = 7;
+  const pomoToday = state.pomo.history[dayKey()] || { rounds: 0, minutes: 0, cards: 0 };
+  const focusPerDay = Array.from({ length: FOCUS_DAYS }, (_, i) =>
+    state.pomo.history[dayKey(todayStart + (i - FOCUS_DAYS + 1) * DAY)]?.rounds || 0
+  );
+  const focusLabels = Array.from({ length: FOCUS_DAYS }, (_, i) =>
+    dayLabel(todayStart + (i - FOCUS_DAYS + 1) * DAY)
+  );
+
   main.innerHTML = `
     ${backBtnHtml()}
     <div class="view">
@@ -1667,6 +1683,21 @@ function renderStats(main) {
             : `<div class="empty">No cards yet.</div>`
         }
       </div>
+
+      <div class="row-header"><h2>Focus \u00b7 pomodoro</h2></div>
+      <div class="stat-card">
+        <div class="ret-row">
+          <div><div class="ret-value">${pomoToday.rounds}</div><div class="ret-label">Rounds today</div></div>
+          <div><div class="ret-value">${pomoToday.minutes}m</div><div class="ret-label">Focused today</div></div>
+          <div><div class="ret-value">${pomoToday.cards}</div><div class="ret-label">Cards in focus</div></div>
+        </div>
+        ${
+          pomoToday.rounds || Object.keys(state.pomo.history).length
+            ? barChart(focusPerDay, focusLabels)
+            : `<div class="empty">No focus rounds yet \u2014 open the timer in the bottom-right corner and study in focused sprints.</div>`
+        }
+        <p class="hint">Short, focused rounds with real breaks give your memory time to consolidate \u2014 the timer is built around that idea and counts the cards you finish per round.</p>
+      </div>
     </div>`;
 
   bindBack(main);
@@ -1740,6 +1771,7 @@ modalForm.addEventListener("submit", (e) => {
   else if (action === "rename-node") submitRenameNode();
   else if (action === "card") submitCard();
   else if (action === "exam") submitExam();
+  else if (action === "pomo-settings") submitPomoSettings();
   else if (action === "import") submitImport();
 });
 
@@ -3510,6 +3542,292 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
 }
 
+/* ---------- Pomodoro focus timer ----------
+   Focused sprints + real breaks: reviewing in short blocks with breaks in
+   between gives memory time to consolidate. The timer counts the cards you
+   finish per round so you can see how much each sprint actually moved. */
+
+function pomoDefaults() {
+  return {
+    work: 25,      // focus minutes per round
+    brk: 5,        // short break minutes
+    longBrk: 15,   // long break minutes
+    cycles: 4,     // focus rounds before a long break
+    autoStart: false,
+    sound: true,
+    history: {},   // "YYYY-MM-DD" -> { rounds, minutes, cards }
+  };
+}
+
+const POMO_LABELS = { work: "Focus", brk: "Short break", longBrk: "Long break" };
+
+let pomo = { phase: "work", running: false, endsAt: 0, leftMs: 0, cycle: 0, studied: 0, timer: null };
+let pomoAudio = null;
+
+function dayKey(ts = Date.now()) {
+  const d = new Date(ts);
+  return (
+    d.getFullYear() +
+    "-" +
+    String(d.getMonth() + 1).padStart(2, "0") +
+    "-" +
+    String(d.getDate()).padStart(2, "0")
+  );
+}
+
+function pomoDuration(phase) {
+  const P = state.pomo;
+  return (phase === "work" ? P.work : phase === "brk" ? P.brk : P.longBrk) * MIN;
+}
+
+function pomoFmt(ms) {
+  const t = Math.max(0, Math.ceil(ms / 1000));
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+}
+
+function pomoRun() {
+  if (pomo.running) return;
+  pomo.running = true;
+  /* a fresh phase has leftMs 0 -> use the phase's full duration */
+  if (!pomo.leftMs) pomo.leftMs = pomoDuration(pomo.phase);
+  pomo.endsAt = Date.now() + pomo.leftMs;
+  pomoRequestNotify();
+  clearInterval(pomo.timer);
+  pomo.timer = setInterval(pomoTick, 500);
+  pomoTick();
+}
+
+function pomoPause() {
+  pomo.running = false;
+  clearInterval(pomo.timer);
+  pomo.timer = null;
+  pomo.leftMs = Math.max(0, pomo.endsAt - Date.now());
+  pomoSync();
+}
+
+function pomoResetCurrent() {
+  pomo.running = false;
+  clearInterval(pomo.timer);
+  pomo.timer = null;
+  pomo.endsAt = 0;
+  pomo.leftMs = pomoDuration(pomo.phase);
+  if (pomo.phase === "work") pomo.studied = 0;
+  pomoSync();
+}
+
+function pomoSetPhase(phase, autoStart) {
+  pomo.phase = phase;
+  pomo.endsAt = 0;
+  pomo.leftMs = pomoDuration(phase);
+  if (phase === "work") pomo.studied = 0;
+  /* stop whatever is running first — a stale interval would fire
+     pomoTick against the new phase's zeroed endsAt */
+  pomo.running = false;
+  clearInterval(pomo.timer);
+  pomo.timer = null;
+  if (autoStart) pomoRun();
+  else pomoSync();
+}
+
+function pomoTick() {
+  if (!pomo.running) return;
+  pomo.leftMs = pomo.endsAt - Date.now();
+  if (pomo.leftMs <= 0) {
+    pomoComplete();
+    return;
+  }
+  pomoSync();
+}
+
+function pomoComplete() {
+  if (pomo.phase === "work") {
+    const P = state.pomo;
+    const key = dayKey();
+    const h = P.history[key] || (P.history[key] = { rounds: 0, minutes: 0, cards: 0 });
+    h.rounds++;
+    h.minutes += P.work;
+    h.cards += pomo.studied;
+    pomo.cycle++;
+    save();
+    const longNext = pomo.cycle % P.cycles === 0;
+    pomoNotify(
+      "Focus round complete",
+      `${pomo.studied} card${pomo.studied === 1 ? "" : "s"} reviewed \u2014 time for a ${longNext ? "long" : "short"} break.`
+    );
+    toast(
+      `Focus round done \u2014 ${pomo.studied} card${pomo.studied === 1 ? "" : "s"}. Break time \ud83c\udf70`
+    );
+    pomoSetPhase(longNext ? "longBrk" : "brk", P.autoStart);
+  } else {
+    pomoNotify("Break over", "Ready for another focus round?");
+    toast("Break over \u2014 ready to focus again");
+    pomoSetPhase("work", state.pomo.autoStart);
+  }
+}
+
+function pomoSkip() {
+  if (pomo.phase === "work") {
+    const longNext = (pomo.cycle + 1) % state.pomo.cycles === 0;
+    if (longNext) pomo.cycle++;
+    pomoSetPhase(longNext ? "longBrk" : "brk", false);
+    toast("Skipped to break");
+  } else {
+    pomoSetPhase("work", false);
+    toast("Skipped to focus");
+  }
+}
+
+function pomoBeep() {
+  if (!state.pomo.sound) return;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    pomoAudio = pomoAudio || new Ctx();
+    if (pomoAudio.state === "suspended") pomoAudio.resume();
+    const t = pomoAudio.currentTime;
+    [[0, 880], [0.2, 1318.5]].forEach(([off, freq]) => {
+      const osc = pomoAudio.createOscillator();
+      const gain = pomoAudio.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t + off);
+      gain.gain.exponentialRampToValueAtTime(0.16, t + off + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + off + 0.18);
+      osc.connect(gain).connect(pomoAudio.destination);
+      osc.start(t + off);
+      osc.stop(t + off + 0.22);
+    });
+  } catch {
+    /* audio is a nice-to-have */
+  }
+}
+
+function pomoRequestNotify() {
+  try {
+    if (typeof Notification !== "undefined" && Notification.permission === "default") {
+      Notification.requestPermission();
+    }
+  } catch {
+    /* notifications unsupported */
+  }
+}
+
+function pomoNotify(title, body) {
+  pomoBeep();
+  try {
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      new Notification(title, { body, tag: "flashy-pomo" });
+    }
+  } catch {
+    /* notifications unsupported */
+  }
+}
+
+function pomoSync() {
+  const el = $("#pomo");
+  if (!el) return;
+  const P = state.pomo;
+  const total = pomoDuration(pomo.phase);
+  const left = pomo.running ? Math.max(0, pomo.endsAt - Date.now()) : pomo.leftMs;
+  const shown = left || total;
+  const time = pomoFmt(shown);
+
+  el.classList.toggle("running", pomo.running);
+  el.dataset.phase = pomo.phase;
+  $("#pomo-time").textContent = time;
+  $("#pomo-phase").textContent = POMO_LABELS[pomo.phase];
+  $("#pomo-cycle").textContent =
+    pomo.phase === "work"
+      ? `Round ${(pomo.cycle % P.cycles) + 1} of ${P.cycles}`
+      : `Next: round ${(pomo.cycle % P.cycles) + 1}`;
+  $("#pomo-meta").textContent =
+    pomo.phase === "work"
+      ? pomo.running || shown < total
+        ? `${pomo.studied} card${pomo.studied === 1 ? "" : "s"} reviewed this round`
+        : "Ready to focus"
+      : "Breaks let your brain consolidate what you just reviewed";
+  $("#pomo-toggle").textContent = pomo.running
+    ? "Pause"
+    : shown < total
+      ? "Resume"
+      : pomo.phase === "work"
+        ? "Start focus"
+        : "Start break";
+  $("#pomo-progress").style.width = `${Math.round((1 - shown / total) * 100)}%`;
+  $("#pomo-pill-time").textContent = pomo.running ? time : POMO_LABELS[pomo.phase];
+  document.title = pomo.running
+    ? `${time} ${pomo.phase === "work" ? "\u00b7 Focus" : "\u00b7 Break"} \u2014 Flashy`
+    : "Flashy \u2014 Spaced Repetition Flashcards";
+}
+
+function pomoSettingsDialog() {
+  const P = state.pomo;
+  openModal(`
+    <div class="modal-inner">
+      <h2>Focus timer</h2>
+      <p class="subtitle" style="margin:-0.75rem 0 1rem;">
+        Study in short, focused sprints and take real breaks \u2014 breaks are when
+        your brain consolidates what you just reviewed.
+      </p>
+      <div class="field">
+        <label for="p-work">Focus length (minutes)</label>
+        <input id="p-work" name="work" type="number" min="1" max="180" value="${P.work}" />
+        <div class="error">Between 1 and 180.</div>
+      </div>
+      <div class="field">
+        <label for="p-brk">Short break (minutes)</label>
+        <input id="p-brk" name="brk" type="number" min="1" max="60" value="${P.brk}" />
+        <div class="error">Between 1 and 60.</div>
+      </div>
+      <div class="field">
+        <label for="p-long">Long break (minutes)</label>
+        <input id="p-long" name="longBrk" type="number" min="1" max="90" value="${P.longBrk}" />
+        <div class="error">Between 1 and 90.</div>
+      </div>
+      <div class="field">
+        <label for="p-cycles">Focus rounds before a long break</label>
+        <input id="p-cycles" name="cycles" type="number" min="1" max="8" value="${P.cycles}" />
+        <div class="error">Between 1 and 8.</div>
+      </div>
+      <label class="check-row" for="p-auto">
+        <input type="checkbox" id="p-auto" name="autoStart" ${P.autoStart ? "checked" : ""} />
+        Auto-start the next round
+      </label>
+      <label class="check-row" for="p-sound">
+        <input type="checkbox" id="p-sound" name="sound" ${P.sound ? "checked" : ""} />
+        Play a sound when a round ends
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btn-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </div>`);
+  modalForm.dataset.action = "pomo-settings";
+  $("#btn-cancel", modalForm).onclick = () => modal.close();
+}
+
+function submitPomoSettings() {
+  const P = state.pomo;
+  const num = (name, fallback, min, max) => {
+    const v = parseInt(modalForm.elements[name].value, 10);
+    return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+  };
+  P.work = num("work", P.work, 1, 180);
+  P.brk = num("brk", P.brk, 1, 60);
+  P.longBrk = num("longBrk", P.longBrk, 1, 90);
+  P.cycles = num("cycles", P.cycles, 1, 8);
+  P.autoStart = modalForm.elements.autoStart.checked;
+  P.sound = modalForm.elements.sound.checked;
+  save();
+  modal.close();
+  if (!pomo.running) pomoResetCurrent();
+  pomoSync();
+  toast("Focus timer updated");
+}
+
+/* small hooks so the timer can be exercised in tests */
+window.__pomoTick = pomoTick;
+window.__pomoState = () => pomo;
 /* ---------- Wire up static UI ---------- */
 
 $("#btn-new-page").onclick = () => newNodeDialog("page");
@@ -3537,6 +3855,18 @@ $("#btn-global-type").onclick = () => {
   toast(state.typeAnswer ? "Type answers on by default" : "Type answers off by default");
 };
 
+$("#pomo-pill").onclick = () => {
+  $("#pomo").classList.toggle("min");
+  pomoSync();
+};
+$("#pomo-toggle").onclick = () => (pomo.running ? pomoPause() : pomoRun());
+$("#pomo-reset").onclick = pomoResetCurrent;
+$("#pomo-skip").onclick = pomoSkip;
+$("#pomo-settings").onclick = pomoSettingsDialog;
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && pomo.running) pomoTick();
+});
+pomoSync();
 /* ---------- Init ---------- */
 
 setTheme(state.theme);
