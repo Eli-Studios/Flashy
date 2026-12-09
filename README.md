@@ -69,8 +69,10 @@ git clone https://github.com/Eli-Studios/Flashy.git
 ## Studying
 
 Press **Study** on any page or folder and Flashy runs you through everything
-that's due. Reveal the answer and the four grade buttons appear right below
-the card — after each card you tell Flashy how it went:
+that's due. Reveal the answer and four large grade buttons appear in the
+middle of the page — Flashy already **pre-selects the one you'll most likely
+need** (Good for healthy cards, Hard for cards that keep slipping), so you
+just hit **Enter** to confirm, or press **←/→** (or click) to pick another:
 
 | Grade | What happens |
 |-------|--------------|
@@ -143,6 +145,9 @@ Flashy replaces the classic "deck list" with something better:
   (headings, lists, to-dos, quotes, code, dividers, flashcards, clozes).
   Grab a block's handle to drag it anywhere, tick to-do checkboxes right in
   the page, and everything auto-saves as you type
+- **A toolbar that stays out of the way.** The formatting toolbar floats
+  below the page and stays visible while you scroll a long document — and it
+  only exists while you're actually in a page
 - **Markdown, HTML, CSS & JavaScript — auto-detected.** Plain text is
   Markdown; a raw HTML block is rendered live in a sandboxed frame, so
   `<style>` and `<script>` inside it actually run (safely isolated from the

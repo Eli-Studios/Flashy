@@ -1504,7 +1504,12 @@ function renderPage(main, page) {
       </div>
 
       <div class="doc-editor">
-        <div class="doc-toolbar">
+        <div class="doc-surface" id="doc-surface"></div>
+        <div class="doc-preview" id="doc-preview" hidden></div>
+      </div>
+
+      <!-- floating toolbar: sits below the page, stays visible while scrolling -->
+      <div class="doc-toolbar" id="doc-toolbar">
           <div class="doc-tabs">
             <button class="doc-tab active" id="doc-tab-write">Write</button>
             <button class="doc-tab" id="doc-tab-preview">Preview</button>
@@ -1526,9 +1531,6 @@ function renderPage(main, page) {
             <button class="doc-btn" data-cmd="hr" title="Divider">\u2500\u2500</button>
           </div>
           <span class="doc-status" id="doc-status">Saved</span>
-        </div>
-        <div class="doc-surface" id="doc-surface"></div>
-        <div class="doc-preview" id="doc-preview" hidden></div>
       </div>
 
       <div class="doc-cards open" hidden>
@@ -2468,7 +2470,16 @@ function renderReview(main) {
       </div>
 
       ${!session.flipped && typeOn ? typeRowHtml(card) : ""}
-      ${session.flipped ? gradeRowHtml(card) : ""}
+      ${
+        session.flipped
+          ? gradeRowHtml(card, session.selGrade ?? suggestedGrade(card))
+          : ""
+      }
+      ${
+        session.flipped
+          ? `<div class="grade-hint hint">Enter confirms the highlighted button · ←/→ picks another</div>`
+          : ""
+      }
       <div class="review-footer">
         <button class="btn btn-ghost" id="btn-edit-card">✎ Edit card</button>
         <button class="btn btn-ghost" id="btn-exit">✕ Exit review</button>
@@ -2764,7 +2775,15 @@ function answerHtml(card) {
   return backAnswerHtml(card);
 }
 
-function gradeRowHtml(card) {
+/* the grade Flashy expects for this card: Good by default, Hard when the
+   card keeps slipping (lapses / low ease) */
+function suggestedGrade(card) {
+  if (!card) return 2;
+  if (card.reps > 0 && ((card.lapses ?? 0) >= 2 || (card.ease ?? 2.5) < 2.1)) return 1;
+  return 2;
+}
+
+function gradeRowHtml(card, sel) {
   const previews = [0, 1, 2, 3].map((g) => {
     const s = schedule(card, g);
     return g === 0 ? "1m" : fmtInterval(s.due - Date.now());
@@ -2780,7 +2799,7 @@ function gradeRowHtml(card) {
       ${defs
         .map(
           ([cls, label, key, next]) => `
-        <button class="grade-btn ${cls}" data-grade="${key}">
+        <button class="grade-btn ${cls}${Number(key) === sel ? " sel" : ""}" data-grade="${key}">
           <span>${label}</span>
           <span class="key">${key} · ${next}</span>
         </button>`
@@ -2798,6 +2817,7 @@ function bindGradeButtons(main, card) {
 function flip() {
   if (!session || session.flipped || !currentCard()) return;
   session.flipped = true;
+  session.selGrade = null; /* fall back to the suggested grade */
   render();
 }
 
@@ -2806,6 +2826,7 @@ function gradeCard(card, grade) {
   session.typedOk = undefined;
   session.typedMulti = null;
   session.typedExpected = null;
+  session.selGrade = null;
   const s = schedule(card, grade);
 
   /* Statistics: remember every review (grades 0-3) for retention & activity */
@@ -3163,7 +3184,17 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") return exitReview();
     if (e.key === " " || e.key === "Enter") {
       e.preventDefault();
-      return session.flipped ? gradeCard(currentCard(), 2) : flip();
+      /* Enter confirms the highlighted (suggested) grade */
+      return session.flipped
+        ? gradeCard(currentCard(), session.selGrade ?? suggestedGrade(currentCard()))
+        : flip();
+    }
+    if (session.flipped && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      const cur = session.selGrade ?? suggestedGrade(currentCard());
+      session.selGrade =
+        (cur + (e.key === "ArrowRight" ? 1 : 3)) % 4;
+      return render();
     }
     if (session.flipped && ["1", "2", "3", "4"].includes(e.key)) {
       e.preventDefault();

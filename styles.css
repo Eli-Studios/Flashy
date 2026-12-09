@@ -990,6 +990,44 @@ button.crumb:hover { background: var(--surface-hover); color: var(--text); }
 .grade-btn.good  { background: var(--good-soft);  color: var(--good);  border-color: transparent; }
 .grade-btn.easy  { background: var(--easy-soft);  color: var(--easy);  border-color: transparent; }
 
+/* review grading: big centered buttons in the middle of the page, with the
+   suggested choice pre-highlighted for one-key confirm */
+.review-wrap .grade-row {
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  gap: 0.9rem;
+  margin-top: 1.75rem;
+}
+
+.review-wrap .grade-btn {
+  min-width: 7.6rem;
+  padding: 1rem 1.1rem;
+  font-size: 1.08rem;
+  border-radius: 12px;
+  gap: 0.3rem;
+}
+
+.review-wrap .grade-btn .key { font-size: 0.8rem; }
+
+.review-wrap .grade-btn.sel {
+  outline: 2.5px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.review-wrap .grade-btn.sel::after { content: none; }
+
+.grade-hint {
+  text-align: center;
+  margin-top: 0.7rem;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 720px) {
+  .review-wrap .grade-row { flex-wrap: wrap; }
+  .review-wrap .grade-btn { min-width: 0; flex: 1 1 40%; }
+}
+
 .session-done {
   text-align: center;
   background: var(--surface);
@@ -1462,12 +1500,22 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
   margin-top: 0.75rem;
 }
 
+/* floating editor toolbar: lives below the page and stays visible while
+   scrolling long documents; it only exists on pages with an editor */
 .doc-toolbar {
+  position: sticky;
+  bottom: 0.75rem;
+  z-index: 30;
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.4rem 0.2rem;
+  padding: 0.5rem 0.75rem;
   flex-wrap: wrap;
+  margin-top: 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
 }
 
 .doc-tabs {
