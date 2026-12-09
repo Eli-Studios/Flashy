@@ -2827,8 +2827,8 @@ function typedFeedbackHtml() {
     <div class="tf-row close">
       \u2714? Answer ${i + 1}: you typed \u201c${esc(typed)}\u201d \u2014 expected \u201c${esc(want)}\u201d
       <span class="tf-ask">Count it as correct?
-        <button type="button" class="tf-verdict" data-ok="1" data-idx="${i}">Correct</button>
-        <button type="button" class="tf-verdict" data-ok="0" data-idx="${i}">Wrong</button>
+        <button type="button" class="tf-verdict" data-ok="1" data-idx="${i}">Correct <span class="tf-key">\u21e71</span></button>
+        <button type="button" class="tf-verdict" data-ok="0" data-idx="${i}">Wrong <span class="tf-key">\u21e72</span></button>
       </span>
     </div>`;
   if (Array.isArray(session.typedMulti)) {
@@ -2853,8 +2853,8 @@ function typedFeedbackHtml() {
       <div class="tf-row close">
         \u2714? You typed \u201c${esc(session.typed)}\u201d \u2014 expected \u201c${esc(session.typedBack)}\u201d
         <span class="tf-ask">Count it as correct?
-          <button type="button" class="tf-verdict" data-ok="1">Correct</button>
-          <button type="button" class="tf-verdict" data-ok="0">Wrong</button>
+          <button type="button" class="tf-verdict" data-ok="1">Correct <span class="tf-key">\u21e71</span></button>
+          <button type="button" class="tf-verdict" data-ok="0">Wrong <span class="tf-key">\u21e72</span></button>
         </span>
       </div>
     </div>`;
@@ -3002,7 +3002,16 @@ function resolveTypedClose(ok, idx) {
     session.typedVerdict = ok ? "ok" : "bad";
     session.typedOk = ok;
   }
-  render();
+  if (verdictPending()) {
+    /* a multi-answer card still has an open verdict \u2014 wait for it */
+    render();
+    return;
+  }
+  /* the decision IS the grade: correct continues with the suggested grade,
+     wrong counts as Again \u2014 the four grade buttons never show up here */
+  const card = currentCard();
+  if (card) gradeCard(card, suggestedGrade(card));
+  else render();
 }
 
 function verdictFor(expected, typed) {
@@ -3665,9 +3674,13 @@ document.addEventListener("keydown", (e) => {
     /* a borderline smart-check verdict is on screen: Enter accepts it as
        correct, everything else waits until the user decided */
     if (verdictPending()) {
-      if (e.key === "Enter") {
+      if (e.key === "Enter" || (e.shiftKey && e.code === "Digit1")) {
         e.preventDefault();
         return resolveTypedClose(true);
+      }
+      if (e.shiftKey && e.code === "Digit2") {
+        e.preventDefault();
+        return resolveTypedClose(false);
       }
       return;
     }

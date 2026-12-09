@@ -983,6 +983,11 @@ button.crumb:hover { background: var(--surface-hover); color: var(--text); }
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
+.tf-verdict .tf-key {
+  margin-left: 0.3rem;
+  font-size: 0.7rem;
+  opacity: 0.65;
+}
 .tf-verdict:hover { background: var(--surface-hover); }
 .tf-verdict[data-ok="1"]:hover { background: var(--good); color: var(--bg, #14171d); border-color: transparent; }
 .tf-verdict[data-ok="0"]:hover { background: var(--again); color: var(--bg, #14171d); border-color: transparent; }

@@ -117,7 +117,8 @@ answer, forgives small typos, ignores filler words and word order, and matches
 number words with digits. And it runs **100% offline** — a small
 deterministic pipeline in plain JavaScript, no cloud, no AI model, no network.
 When it isn't sure, it never guesses: it asks *"Count it as correct?"* and
-you decide with one click.
+you decide with **Shift+1** (correct) or **Shift+2** (wrong) \u2014 the card is
+graded right away, the regular grade buttons stay out of your way.
 
 **Multiline answers** — an answer can span several lines (a numbered list, a
 set of facts, or a "which one is right?" with one marked answer). Flashy
