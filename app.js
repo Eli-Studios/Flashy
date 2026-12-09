@@ -730,48 +730,66 @@ function renderHome(main) {
     .map((e) => ({ exam: e, info: examInfo(e) }))
     .filter((x) => !x.info.passed)
     .sort((a, b) => a.info.end - b.info.end);
+  const bits = [`${total.toLocaleString()} card${total === 1 ? "" : "s"}`];
+  if (allStudied) bits.push("all caught up");
+  else bits.push(`${due} due`, `${fresh} new`);
+  if (exams.length)
+    bits.push(`${exams.length} upcoming exam${exams.length === 1 ? "" : "s"}`);
+  const subtitle = bits.join(" \u00b7 ");
+  const next = exams[0];
 
   main.innerHTML = `
     <div class="view">
       <div class="view-header">
         <div>
           <h1>${title}</h1>
-          <p class="subtitle">${
-            allStudied
-              ? "Everything studied \u2014 review it all again anytime."
-              : "Let\u2019s get those cards reviewed."
-          }</p>
+          <p class="subtitle">${subtitle}</p>
         </div>
         <div class="actions">
-          <button class="btn btn-ghost" id="btn-import">⬆️ Import</button>
-          <button class="btn btn-ghost" id="btn-new-exam">📅 New exam</button>
+          <button class="btn btn-ghost" id="btn-import">\u2b06\ufe0f Import</button>
+          <button class="btn btn-ghost" id="btn-new-exam">\ud83d\udcc5 New exam</button>
           <button class="btn btn-primary" id="btn-study-all" ${
             allStudied || due + fresh ? "" : "disabled"
           }>
-            ${allStudied ? `🔁 Study again (${total})` : `\u25b6 Study all (${due + fresh})`}
+            ${allStudied ? `\ud83d\udd01 Study again (${total})` : `\u25b6 Study all (${due + fresh})`}
           </button>
         </div>
       </div>
 
-      <div class="stats">
-        <div class="stat accent"><div class="value">${due}</div><div class="label">Due now</div></div>
-        <div class="stat"><div class="value">${fresh}</div><div class="label">New cards</div></div>
-        <div class="stat"><div class="value">${state.cards.length}</div><div class="label">Total cards</div></div>
-        <div class="stat"><div class="value">${state.streak}${state.streak ? "🔥" : ""}</div><div class="label">Day streak</div></div>
+      <div class="chips">
+        <span class="chip chip-again">${due} due</span>
+        <span class="chip chip-easy">${fresh} new</span>
+        ${state.streak ? `<span class="chip chip-hard">${state.streak}-day streak \ud83d\udd25</span>` : ""}
       </div>
 
       ${
-        exams.length
-          ? `<div class="row-header"><h2>Exams</h2></div>
+        next
+          ? `<div class="exam-banner">
+        <div class="exam-banner-info">
+          <strong>${esc(next.exam.subject)}</strong>
+          <p>Exam in ${next.info.daysLeft} day${next.info.daysLeft === 1 ? "" : "s"} \u00b7
+            ${next.info.learned} of ${next.info.total} cards learned${
+              next.info.fresh ? ` \u00b7 ~${next.info.needPerDay} new/day` : " \u00b7 all learned"
+            }</p>
+        </div>
+        <button class="btn btn-primary" id="btn-exam-prep">Start exam prep</button>
+      </div>`
+          : ""
+      }
+
+      ${
+        exams.length > 1
+          ? `<div class="row-header"><h2>More exams</h2></div>
       <div class="exam-list">
         ${exams
+          .slice(1)
           .map(({ exam, info }) => {
             const pct = info.total
               ? Math.round((info.learned / info.total) * 100)
               : 0;
             return `
           <button class="exam-chip" data-exam="${exam.id}">
-            <span class="name">📅 ${esc(exam.subject)} \u2014 ${fmtDate(exam.date)} \u00b7 in ${
+            <span class="name">\ud83d\udcc5 ${esc(exam.subject)} \u2014 ${fmtDate(exam.date)} \u00b7 in ${
               info.daysLeft
             } day${info.daysLeft === 1 ? "" : "s"}</span>
             <span class="meta">${info.learned}/${info.total} learned${
@@ -795,6 +813,12 @@ function renderHome(main) {
       render();
     };
   });
+  if (next) {
+    $("#btn-exam-prep", main).onclick = () => {
+      setView({ name: "exam", examId: next.exam.id });
+      render();
+    };
+  }
   $("#btn-import", main).onclick = importDialog;
   $("#btn-new-exam", main).onclick = () => examDialog();
 
@@ -809,6 +833,8 @@ function renderHome(main) {
     const count = isFolder
       ? subtreeCards(node.id).length
       : nodeCards(node.id).length;
+    const pct = count ? Math.round(((count - n) / count) * 100) : 0;
+    const action = n ? "Study" : "Study again";
     const el = document.createElement("button");
     el.className = "deck-card";
     el.innerHTML = `
@@ -816,7 +842,9 @@ function renderHome(main) {
       <span class="meta">${isFolder
         ? `${descendantPages(node.id).length} page${descendantPages(node.id).length === 1 ? "" : "s"} \u00b7 `
         : ""}${count} card${count === 1 ? "" : "s"} \u00b7
-        ${n ? `<strong>${n} to study</strong>` : "all caught up 🎉"}</span>`;
+        ${n ? `<strong>${n} to study</strong>` : "all caught up \ud83c\udf89"}</span>
+      <div class="progress"><div class="progress-bar" style="width:${pct}%"></div></div>
+      <span class="study-action">${action}</span>`;
     el.onclick = () => {
       setView({ name: "node", nodeId: node.id });
       render();
