@@ -41,11 +41,11 @@ One app, three moods — switch anytime from the sidebar.
   sooner; cards you know come back later. Every session is tuned to your memory.
 - **Your data stays yours.** Everything is stored right in your browser —
   no sign-up, no server, no telemetry. Study on a plane, in a bunker, offline.
-- **Zero setup.** One folder of plain HTML/CSS/JS files. Open it and start studying.
+- **Zero setup.** One folder of plain HTML/CSS/JS files. Open the index.html and start studying.
 - **It grows with you.** Organize knowledge like a personal wiki: folders,
   pages, and drag-and-drop — not a pile of loose decks.
 - **It plays nice with RemNote.** Bring your existing `.rem` exports over and
-  Flashy rebuilds your entire hierarchy, cards included.
+  Flashy rebuilds your entire hierarchy.
 
 ## Getting started
 
