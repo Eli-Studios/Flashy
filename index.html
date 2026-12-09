@@ -2,13 +2,24 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="color-scheme" content="dark light" />
+  <meta name="theme-color" content="#14171d" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <title>Flashy — Spaced Repetition Flashcards</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app">
+    <div class="mobile-bar">
+      <button class="icon-btn" id="btn-nav-toggle" aria-label="Open menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" aria-hidden="true">
+          <line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>
+        </svg>
+      </button>
+      <span class="mobile-title">Flashy</span>
+    </div>
     <aside class="sidebar">
       <div class="logo">
         <span class="logo-mark" aria-hidden="true">
@@ -184,6 +195,7 @@
     </div>
 
     <main class="main" id="main"></main>
+    <div class="nav-scrim" id="nav-scrim" aria-hidden="true"></div>
   </div>
 
   <dialog id="modal">

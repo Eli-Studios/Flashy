@@ -55,6 +55,12 @@ One app, three moods — switch anytime from the sidebar.
 2. Unzip it anywhere.
 3. Open `index.html` in your browser. That's it — start adding cards.
 
+> ⚠️ **On Android?** Opening `index.html` straight from a device folder (via a
+> file manager) hands Chrome a blocked context: saving is disabled. Flashy
+> still runs and tells you so, but for keeping your progress use **Option 2**
+> (GitHub Pages) or a small local web-server app instead. See
+> [Phones & tablets](#phones--tablets) below.
+
 **Option 2 — GitHub Pages**
 
 Enable Pages for the repository (*Settings → Pages → deploy from branch*),
@@ -117,7 +123,7 @@ answer, forgives small typos, ignores filler words and word order, and matches
 number words with digits. And it runs **100% offline** — a small
 deterministic pipeline in plain JavaScript, no cloud, no AI model, no network.
 When it isn't sure, it never guesses: it asks *"Count it as correct?"* and
-you decide with **Shift+1** (correct) or **Shift+2** (wrong) \u2014 the card is
+you decide with **Shift+1** (correct) or **Shift+2** (wrong) — the card is
 graded right away, the regular grade buttons stay out of your way.
 
 **Multiline answers** — an answer can span several lines (a numbered list, a
@@ -219,6 +225,29 @@ Flashy replaces the classic "deck list" with something better:
 - **Expand / collapse all** with one click
 - **Colorful folders** — folder icons pick tasteful colors automatically, so
   big libraries stay scannable
+
+## Phones & tablets
+
+Flashy is built for small screens too — phones, tablets, and e-ink tablets:
+
+- **Drawer navigation**: the sidebar slides in from the left (hamburger button
+  in the top bar) and closes again when you pick a page, so the whole screen
+  stays yours while studying.
+- **Touch drag & drop**: long-press a page or folder in the tree, then drag it
+  into a folder or between rows — same moves as on desktop, no mouse needed.
+- **Comfortable touch targets**: buttons, tree rows, and grade buttons size up
+  on touch devices.
+- **Adaptive layout**: grade buttons, dialogs, the editor toolbar, and the
+  home grid all reflow for narrow screens; safe-area insets keep things clear
+  of notches and gesture bars.
+- **Calm motion**: animations are disabled when your system asks for reduced
+  motion — handy for e-ink displays.
+- **Blocked-storage warning**: if the browser can't save (see the Android note
+  above), a dismissible banner appears instead of the app silently losing
+  your work.
+
+The best mobile experience is the GitHub Pages URL — open it once in Chrome
+and use *⋮ → Add to Home screen* to get an app-like icon.
 
 ## Coming from RemNote?
 

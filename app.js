@@ -84,6 +84,34 @@ function fmtInterval(ms) {
 
 const STORAGE_KEY = "remflash.v1";
 
+/* localStorage is blocked in some mobile contexts: opening index.html straight
+   from a device folder (file manager hands Chrome a content:// URL) makes any
+   storage access throw a SecurityError — which used to kill the whole app at
+   startup.  Probe once; if it fails, run on an in-memory store and tell the
+   user how to get persistence back. */
+let storagePersistent = true;
+const store = (() => {
+  try {
+    const probe = "__flashy_probe__";
+    localStorage.setItem(probe, "1");
+    localStorage.removeItem(probe);
+    return localStorage;
+  } catch {
+    storagePersistent = false;
+    const mem = new Map();
+    return {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k),
+    };
+  }
+})();
+
+/* phones/tablets: the sidebar is a drawer — close it after navigating */
+function closeMobileNav() {
+  document.body.classList.remove("nav-open");
+}
+
 let state = load();
 let view = { name: "home", nodeId: null };
 let session = null; // active review session
@@ -138,7 +166,7 @@ function defaults() {
 
 function load() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = store.getItem(STORAGE_KEY);
     const s = raw ? { ...defaults(), ...JSON.parse(raw) } : seed();
     migrate(s);
     return s;
@@ -233,7 +261,11 @@ function migrate(s) {
 }
 
 function save() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  try {
+    store.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    /* quota exceeded or blocked storage — never take the app down */
+  }
 }
 
 function seed() {
@@ -689,6 +721,8 @@ function buildTree(container, opts = {}) {
       row.className =
         "tree-row" + (view.nodeId === node.id && view.name !== "review" ? " active" : "");
       row.style.paddingLeft = `${0.65 + depth * 0.85}rem`;
+      row.dataset.nodeId = node.id;
+      row.dataset.folder = isFolder ? "1" : "0";
       row.innerHTML = `
         <span class="twist ${isFolder ? (node.collapsed ? "closed" : "open") : "leaf"}" ${
         isFolder ? 'data-twist="1" aria-label="Toggle folder"' : ""
@@ -715,6 +749,7 @@ function buildTree(container, opts = {}) {
           render();
           return;
         }
+        closeMobileNav();
         setView({ name: "node", nodeId: node.id });
         render();
       };
@@ -761,6 +796,97 @@ function buildTree(container, opts = {}) {
           const id = e.dataTransfer.getData("text/plain");
           if (z === "inside") moveNode(id, node.id);
           else moveNodeRelative(id, node.id, z);
+        });
+        /* touchscreens have no drag events — long-press a row, then drag it */
+        const td = { timer: null, active: false, ghost: null, x: 0, y: 0, target: null, zone: null };
+        const tdClearHints = () => {
+          $$(".drop-target, .drop-above, .drop-below").forEach((el) =>
+            el.classList.remove("drop-target", "drop-above", "drop-below")
+          );
+        };
+        const tdCleanup = () => {
+          if (td.ghost) { td.ghost.remove(); td.ghost = null; }
+          row.classList.remove("dragging");
+          tdClearHints();
+        };
+        row.addEventListener(
+          "touchstart",
+          (e) => {
+            if (e.touches.length !== 1) return;
+            const t = e.touches[0];
+            td.x = t.clientX;
+            td.y = t.clientY;
+            td.target = null;
+            td.zone = null;
+            td.timer = setTimeout(() => {
+              td.active = true;
+              td.ghost = row.cloneNode(true);
+              td.ghost.classList.add("touch-ghost");
+              td.ghost.classList.remove("drop-target", "drop-above", "drop-below");
+              document.body.appendChild(td.ghost);
+              td.ghost.style.left = `${td.x}px`;
+              td.ghost.style.top = `${td.y}px`;
+              row.classList.add("dragging");
+              if (typeof navigator.vibrate === "function") navigator.vibrate(10);
+            }, 240);
+          },
+          { passive: true }
+        );
+        row.addEventListener(
+          "touchmove",
+          (e) => {
+            const t = e.touches[0];
+            if (!td.active) {
+              /* moved before the long-press fired: it's a scroll, not a drag */
+              if (Math.hypot(t.clientX - td.x, t.clientY - td.y) > 10) clearTimeout(td.timer);
+              return;
+            }
+            e.preventDefault();
+            td.ghost.style.left = `${t.clientX}px`;
+            td.ghost.style.top = `${t.clientY}px`;
+            const hit = document.elementFromPoint(t.clientX, t.clientY);
+            const target = hit ? hit.closest(".tree-row:not(.touch-ghost)") : null;
+            tdClearHints();
+            td.target = null;
+            td.zone = null;
+            if (!target || target === row) return;
+            const r = target.getBoundingClientRect();
+            const tf = target.dataset.folder === "1";
+            let z;
+            if (tf) {
+              const third = r.height / 3;
+              z =
+                t.clientY < r.top + third
+                  ? "before"
+                  : t.clientY > r.bottom - third
+                    ? "after"
+                    : "inside";
+            } else {
+              z = t.clientY < r.top + r.height / 2 ? "before" : "after";
+            }
+            target.classList.toggle("drop-target", z === "inside");
+            target.classList.toggle("drop-above", z === "before");
+            target.classList.toggle("drop-below", z === "after");
+            td.target = target;
+            td.zone = z;
+          },
+          { passive: false }
+        );
+        row.addEventListener("touchend", (e) => {
+          clearTimeout(td.timer);
+          if (!td.active) return; /* plain tap — let the click through */
+          e.preventDefault();
+          const { target, zone } = td;
+          td.active = false;
+          tdCleanup();
+          if (!target || !zone) return;
+          if (zone === "inside") moveNode(node.id, target.dataset.nodeId);
+          else moveNodeRelative(node.id, target.dataset.nodeId, zone);
+        });
+        row.addEventListener("touchcancel", () => {
+          clearTimeout(td.timer);
+          td.active = false;
+          tdCleanup();
         });
       }
       container.appendChild(row);
@@ -6087,6 +6213,7 @@ $("#btn-library").onclick = () => {
 attachRootDrop($(".sidebar-section"));
 $$(".nav [data-nav]").forEach((btn) => {
   btn.onclick = () => {
+    closeMobileNav();
     setView({ name: btn.dataset.nav, nodeId: null });
     render();
   };
@@ -6094,6 +6221,26 @@ $$(".nav [data-nav]").forEach((btn) => {
 $$(".theme-switch button").forEach((btn) => {
   btn.onclick = () => setTheme(btn.dataset.themeOpt);
 });
+
+/* mobile drawer navigation */
+$("#btn-nav-toggle")?.addEventListener("click", () => {
+  document.body.classList.toggle("nav-open");
+});
+$("#nav-scrim")?.addEventListener("click", closeMobileNav);
+
+/* storage blocked (e.g. opened from a device folder on Android): say so */
+if (!storagePersistent) {
+  const bar = document.createElement("div");
+  bar.className = "storage-banner";
+  bar.innerHTML = `
+    <span>\u26a0\ufe0f This browser blocks saving here (that happens when index.html is
+    opened straight from a device folder). Flashy runs, but <strong>changes won't be
+    kept</strong> after you close it. Open Flashy from a web address \u2014 e.g. its
+    GitHub Pages site \u2014 or via a local web-server app to keep your data.</span>
+    <button type="button" class="icon-btn" aria-label="Dismiss">\u2715</button>`;
+  bar.querySelector("button").onclick = () => bar.remove();
+  document.body.appendChild(bar);
+}
 
 /* permanent backup rail */
 $("#btn-rail-backup").onclick = () => saveBackupToFolder();
@@ -6122,12 +6269,12 @@ function setSidebarWidth(w) {
 }
 
 function resetSidebarWidth() {
-  localStorage.removeItem("remflash.sidebarW");
+  store.removeItem("remflash.sidebarW");
   document.documentElement.style.setProperty("--sidebar-w", `${SIDEBAR_DEFAULT}px`);
 }
 
 {
-  const saved = parseInt(localStorage.getItem("remflash.sidebarW"), 10);
+  const saved = parseInt(store.getItem("remflash.sidebarW"), 10);
   if (Number.isFinite(saved)) setSidebarWidth(saved);
 }
 
@@ -6137,7 +6284,7 @@ $("#sidebar-resizer").addEventListener("pointerdown", (e) => {
   const startW = $(".sidebar").getBoundingClientRect().width || SIDEBAR_DEFAULT;
   const onMove = (ev) => {
     const w = setSidebarWidth(startW + (ev.clientX - startX));
-    localStorage.setItem("remflash.sidebarW", String(w));
+    store.setItem("remflash.sidebarW", String(w));
   };
   const onUp = () => {
     document.body.classList.remove("resizing");
