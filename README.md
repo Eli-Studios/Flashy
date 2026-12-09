@@ -164,13 +164,32 @@ Flashy replaces the classic "deck list" with something better:
   below the page and stays visible while you scroll a long document — and it
   only exists while you're actually in a page. Full **undo / redo** included
   (Ctrl+Z / Ctrl+Shift+Z, or the arrow buttons in the toolbar)
+- **Everything has a shortcut.** Every editor command is one sensible keystroke
+  away — hover any toolbar button to see its combo:
+
+  | Action | Shortcut |
+  | --- | --- |
+  | Bold / Italic / Link | Ctrl+B / Ctrl+I / Ctrl+K |
+  | Heading 1 / 2 / 3 | Ctrl+Alt+1 / 2 / 3 |
+  | Numbered list / Bullet list / To-do | Ctrl+Shift+7 / 8 / 9 |
+  | Quote | Ctrl+Shift+Q |
+  | Cloze deletion | Ctrl+Alt+C |
+  | Flashcard | Ctrl+Alt+F |
+  | Code block | Ctrl+Alt+J |
+  | Divider | Ctrl+Alt+- |
+  | Undo / Redo | Ctrl+Z / Ctrl+Shift+Z |
+  | Block menu | type `/` |
+
+  These follow the conventions you already know from Google Docs and Notion,
+  and none of them collide with a browser shortcut.
 - **A preview that studies with you.** Switch to *Preview* and the editor
-  steps aside: you see only the flashcards, each one a real study card —
-  question first, click it to flip to the answer, exactly like in a learning
-  session
-- **A collapsible cards view while you write.** Below the editor lives a
-  *Flashcards from this page* section — collapsed by default, one click to
-  expand, and it shows every derived card the way you'll meet it in review
+  steps aside: below the floating toolbar you see only the flashcards, each
+  one a real study card — question first, click it to flip to the answer,
+  exactly like in a learning session
+- **A collapsible cards view while you write.** Below the floating toolbar
+  lives the *Flashcards from this page* section — collapsed by default, one
+  click to expand, and it shows every derived card the way you'll meet it in
+  review
 - **Markdown, HTML, CSS & JavaScript — auto-detected.** Plain text is
   Markdown; a raw HTML block is rendered live in a sandboxed frame, so
   `<style>` and `<script>` inside it actually run (safely isolated from the
