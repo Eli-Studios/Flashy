@@ -194,16 +194,19 @@ Flashy replaces the classic "deck list" with something better:
 - **A block editor that feels like Anytype or RemNote.** Pages are living
   documents made of blocks — press **Enter** to split, **Backspace** to merge,
   type `# `, `- `, `1. `, `> ` or `[] ` for instant headings, lists, quotes
-  and to-dos, or press **/** on an empty block for the full block menu
-  (headings, lists, to-dos, quotes, code, dividers, flashcards, clozes).
-  Grab a block's handle to drag it anywhere, tick to-do checkboxes right in
-  the page, and everything auto-saves as you type
+  and to-dos, or press **/** for the full block menu — it now offers **every
+  toolbar command** (bold, italic, links, media, embeds, undo, redo) plus all
+  blocks (headings, lists, to-dos, quotes, code, dividers, flashcards,
+  clozes). Grab a block's handle to drag it anywhere, tick to-do checkboxes
+  right in the page, and everything auto-saves as you type
 - **Room to think.** Pages give you a big, calm writing surface — a tall,
   wide document view that feels like a real sheet of paper instead of a
   cramped form, so long notes stay a joy to edit
-- **A toolbar that stays out of the way.** The formatting toolbar floats
-  below the page and stays visible while you scroll a long document — and it
-  only exists while you're actually in a page. Full **undo / redo** included
+- **A toolbar that appears when you need it.** The formatting toolbar stays
+  invisible while you write and slides in the moment you **select text** —
+  select something to format it, click away and it's gone again. Floating
+  below the page, it stays put while you scroll a long document and only
+  exists while you're actually in a page. Full **undo / redo** included
   (Ctrl+Z / Ctrl+Shift+Z, or the arrow buttons in the toolbar)
 - **Everything has a shortcut.** Every editor command is one sensible keystroke
   away — hover any toolbar button to see its combo:
@@ -236,6 +239,21 @@ Flashy replaces the classic "deck list" with something better:
   Markdown; a raw HTML block is rendered live in a sandboxed frame, so
   `<style>` and `<script>` inside it actually run (safely isolated from the
   app)
+- **Media right inside your pages and cards.** Add images, audio, video and
+  PDFs four ways: the **/** menu (*Image or file*), the toolbar's image
+  button, **paste**, or **drag & drop** onto the page. They render inline —
+  pictures as pictures, audio and video as players, PDFs as scrollable
+  documents — and you can drop the same references onto a flashcard's front
+  or back, so a card can show a diagram, play a pronunciation, or open a
+  whole chapter. Media lives in your browser's own storage (IndexedDB, up to
+  50 MB per file) and is **included in every backup**. Missing files (say, on
+  a device you never synced to) show a polite placeholder instead of breaking
+- **Embeds from the services you already use.** Put a link on its own line —
+  a YouTube or Vimeo video, a SoundCloud track, a Spotify playlist, or a
+  direct link to an image/audio/video file — and it becomes a real embedded
+  player on the page and on the card. Only well-known providers may embed
+  themselves; random links stay plain text, and nothing ever loads from an
+  unknown domain
 - **Cards grow out of your notes.** A line like `Question >> Answer` is a
   flashcard, `` `spans like this` `` become cloze deletions, and indented
   answers turn into multi-answer cards. Press **Enter** at the end of a card
@@ -313,6 +331,8 @@ A backup is the complete application state, not just cards:
 - Statistics and your study log
 - Focus-timer (Pomodoro) history and settings
 - All settings, including the current theme
+- Your **media library** — every image, audio file, video and PDF you embedded
+  travels inside the backup file
 
 Browsers without folder access automatically download the file instead — save
 it wherever you keep your Flashy files. Your backup file is plain JSON,
@@ -328,6 +348,10 @@ Study on your laptop, review on your tablet — Flashy syncs **directly between
 devices, peer to peer**. There is no server in the middle: your data travels
 straight from one device to the other over your local network or the internet
 (WebRTC), and it is **end-to-end encrypted** the whole way.
+
+> Media files currently stay on the device that stores them — sync transfers
+> your pages and cards (with their media references), so on a freshly synced
+> device embedded files show a placeholder until you back up & restore there.
 
 Open the **sync button on the rail at the sidebar's edge** on both devices,
 then:
