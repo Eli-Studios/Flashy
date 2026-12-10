@@ -333,11 +333,12 @@ Open the **sync button on the rail at the sidebar's edge** on both devices,
 then:
 
 1. Pick a **passphrase** (anything with 6+ characters) on both devices
-2. One device taps **Create invite** and sends the short code to the other
-   (any messenger, email, paper napkin …)
-3. The other device pastes it, taps **Generate reply**, and sends the reply
-   code back
-4. Paste the reply, hit **Connect** — done
+2. One device taps **Show my code** — the code is **copied automatically**;
+   send it to the other device (any messenger, email, paper napkin …)
+3. The other device taps **I have a code** and pastes it — the reply is
+   generated **and copied automatically**; send it back
+4. Paste the reply on the first device — that's it. Pasting is enough:
+   the connection starts on its own, no extra button
 
 Once connected you'll see a **safety code** on *both* screens. If the two
 codes match, nobody in the middle can read or tamper with your transfer —
