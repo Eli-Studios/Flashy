@@ -180,17 +180,20 @@ focus timer built right in:
 
 The **Stats** page shows how your memory is actually doing: how much you've
 studied, how well you retain, and how your long-term memory is growing.
-Watch the due pile shrink as your intervals stretch.
+Watch the due pile shrink as your intervals stretch. A search field lets you
+dig through every card — with its page, memory stage and strength — and your
+query stays until you clear it.
 
 ## Your personal wiki
 
 Flashy replaces the classic "deck list" with something better:
 
 - **Folders and pages** — nest knowledge the way you think about it
-- **Search that follows you.** Home, the Library and the exam card picker all
-  have a search box. Type a few letters and the tree/grid narrows to the
-  matches — nested pages surface with their folder path, and collapsed folders
-  open automatically so nothing hides from you
+- **Search that follows you.** Every search lives behind a magnifying glass:
+  Home, the Library, Stats and the exam card picker. Type a few letters and
+  the tree/grid narrows to the matches — nested pages surface with their
+  folder path, collapsed folders open automatically so nothing hides from
+  you, and each query is remembered across visits until you clear it
 - **A block editor that feels like Anytype or RemNote.** Pages are living
   documents made of blocks — press **Enter** to split, **Backspace** to merge,
   type `# `, `- `, `1. `, `> ` or `[] ` for instant headings, lists, quotes
@@ -253,13 +256,20 @@ Flashy replaces the classic "deck list" with something better:
   direct link to an image/audio/video file — and it becomes a real embedded
   player on the page and on the card. Only well-known providers may embed
   themselves; random links stay plain text, and nothing ever loads from an
-  unknown domain
+  unknown domain. Every image, video and embed can be **resized** — click it
+  and drag the corner handle; your size is remembered
+- **Nothing is stuck.** Click any media element to select it, then press
+  **Delete** (or right-click it and choose *Delete*) to remove it; the same
+  right-click menu deletes whole blocks
 - **Cards grow out of your notes.** A line like `Question >> Answer` is a
   flashcard, `` `spans like this` `` become cloze deletions, and indented
   answers turn into multi-answer cards. Press **Enter** at the end of a card
   line and the editor hands you indented answer items — one per line — for a
   proper multiline flashcard. Edit the document and your cards follow —
-  scheduling is preserved for every card you keep
+  scheduling is preserved for every card you keep. A card **indented under
+  another card** stays its own card, and while studying it you'll see the
+  higher-level questions above it as quiet context chips — an answer never
+  appears out of thin air
 - **Drag & drop** — grab a page in the sidebar or Library and drop it into a
   folder, above or below a sibling to reorder, or onto empty space to move it up
 - **Expand / collapse all** with one click
