@@ -244,6 +244,8 @@ Flashy replaces the classic "deck list" with something better:
 - **Expand / collapse all** with one click
 - **Colorful folders** — folder icons pick tasteful colors automatically, so
   big libraries stay scannable
+- **One crisp icon family** — every button and heading uses a matching
+  line-icon set instead of emoji, so the interface feels calm and coherent
 
 ## Phones & tablets
 

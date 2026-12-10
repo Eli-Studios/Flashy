@@ -723,6 +723,13 @@ const icoPlay = () =>
   strokeIcon(`<path d="M8.2 5.9v12.2c0 .8.9 1.3 1.6.9l9.6-6.1a1.05 1.05 0 0 0 0-1.8L9.8 5a1.05 1.05 0 0 0-1.6.9Z" />`);
 const icoRedo = () =>
   strokeIcon(`<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" />`);
+const icoLibrary = () =>
+  strokeIcon(`<path d="M4.5 4.5h3v13h-3z" />
+    <path d="M10 4.5h3v13h-3z" />
+    <path d="m15.4 5.3 2.9-.8 3.4 12.7-2.9.8z" />
+    <path d="M3.5 20.5h17" />`);
+const icoStats = () =>
+  strokeIcon(`<path d="M5.5 20v-7" /><path d="M12 20v-11.5" /><path d="M18.5 20V4.5" />`);
 
 function setAllFolders(collapsed) {
   for (const n of state.nodes) if (n.type === "folder") n.collapsed = collapsed;
@@ -1154,7 +1161,7 @@ function renderLibrary(main) {
     <div class="view">
       <div class="view-header">
         <div>
-          <h1>📚 Library</h1>
+          <h1>${icoLibrary()} Library</h1>
           <p class="subtitle">${pages} page${pages === 1 ? "" : "s"} · ${
     state.cards.length
   } card${state.cards.length === 1 ? "" : "s"} · drag rows to organize</p>
@@ -3026,8 +3033,8 @@ function renderReview(main) {
           : ""
       }
       <div class="review-footer">
-        <button class="btn btn-ghost" id="btn-edit-card">✎ Edit card</button>
-        <button class="btn btn-ghost" id="btn-exit">✕ Exit review</button>
+        <button class="btn btn-ghost" id="btn-edit-card">${strokeIcon(`<path d="M4 20l1.2-4.2L16.6 4.4a2.1 2.1 0 0 1 3 3L8.2 18.8Z" /><path d="m14.5 6.5 3 3" />`)} Edit card</button>
+        <button class="btn btn-ghost" id="btn-exit">${strokeIcon(`<path d="M6 6l12 12M18 6 6 18" />`)} Exit review</button>
       </div>
     </div>`;
 
@@ -3489,7 +3496,7 @@ function renderExams(main) {
                     : 0;
                   return `
           <button class="exam-chip" data-exam="${exam.id}">
-            <span class="name">📅 ${esc(exam.subject)} — ${fmtDate(
+            <span class="name">${icoCalendar()} ${esc(exam.subject)} — ${fmtDate(
                     exam.date
                   )} · ${
                     info.passed
@@ -3507,7 +3514,7 @@ function renderExams(main) {
           </button>`;
                 })
                 .join("")
-            : `<div class="empty">No exams yet.<br>Click “📅 New exam” to schedule one.</div>`
+            : `<div class="empty">No exams yet.<br>Click “New exam” to schedule one.</div>`
         }
       </div>
     </div>`;
@@ -3835,7 +3842,7 @@ function renderStats(main) {
     <div class="view">
       <div class="view-header">
         <div>
-          <h1>📊 Statistics</h1>
+          <h1>${icoStats()} Statistics</h1>
           <p class="subtitle">Your memory at a glance.</p>
         </div>
       </div>
@@ -5475,7 +5482,7 @@ function importDialog() {
       <div class="field" id="f-target-field">
         <label for="f-target">Import into</label>
         <select id="f-target">
-          <option value="new">➕ New page…</option>
+          <option value="new">New page…</option>
           ${opts}
         </select>
       </div>
