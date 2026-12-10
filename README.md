@@ -198,6 +198,9 @@ Flashy replaces the classic "deck list" with something better:
   (headings, lists, to-dos, quotes, code, dividers, flashcards, clozes).
   Grab a block's handle to drag it anywhere, tick to-do checkboxes right in
   the page, and everything auto-saves as you type
+- **Room to think.** Pages give you a big, calm writing surface — a tall,
+  wide document view that feels like a real sheet of paper instead of a
+  cramped form, so long notes stay a joy to edit
 - **A toolbar that stays out of the way.** The formatting toolbar floats
   below the page and stays visible while you scroll a long document — and it
   only exists while you're actually in a page. Full **undo / redo** included
@@ -319,12 +322,59 @@ With auto-backup enabled, a fresh backup quietly lands in your Flashy folder
 at your interval while Flashy is open — so you can never lose more than a few
 minutes of work.
 
+## Sync devices
+
+Study on your laptop, review on your tablet — Flashy syncs **directly between
+devices, peer to peer**. There is no server in the middle: your data travels
+straight from one device to the other over your local network or the internet
+(WebRTC), and it is **end-to-end encrypted** the whole way.
+
+Open the **sync button on the rail at the sidebar's edge** on both devices,
+then:
+
+1. Pick a **passphrase** (anything with 6+ characters) on both devices
+2. One device taps **Create invite** and sends the short code to the other
+   (any messenger, email, paper napkin …)
+3. The other device pastes it, taps **Generate reply**, and sends the reply
+   code back
+4. Paste the reply, hit **Connect** — done
+
+Once connected you'll see a **safety code** on *both* screens. If the two
+codes match, nobody in the middle can read or tamper with your transfer —
+then choose what to move:
+
+- **Merge** — combine both devices into one library. Cards you studied on
+  either device survive with their full history; when two copies of a card
+  diverge, the one you studied more wins. Nothing gets deleted
+- **Send to other device** — replace the other device's library with yours
+- **Take from other device** — replace this device's library with theirs
+
+**How it stays secure** — no account, no server, no cloud:
+
+- Every payload is encrypted with **AES-256-GCM**; the key is derived from
+  your passphrase with **PBKDF2 (200,000 rounds)** and a fresh random salt
+  per session. The passphrase never leaves your devices
+- The WebRTC channel itself is DTLS-encrypted on top of that — two
+  independent layers of protection
+- The **safety code** lets you detect a man-in-the-middle at a glance
+- Nothing about the connection is stored; closing the dialog tears the
+  channel down completely
+- Settings like your theme and timer stay per-device on purpose
+
+*A note on networks:* syncing always works inside the same Wi-Fi/LAN. Over
+the internet it works between most home networks; a few very strict
+corporate/carrier firewalls block direct peer-to-peer connections (Flashy
+uses no relay server by design) — if that happens, sync on the same network
+instead.
+
 ## Privacy
 
-Flashy has no backend. There is no account, no analytics, and no network
-call. All your cards, settings, and progress live in your browser's local
-storage on your device. Clear your browser data and it's gone — so take a
-**Backup** before doing a deep clean.
+Flashy has no backend. There is no account, no analytics, and no cloud. All
+your cards, settings, and progress live in your browser's local storage on
+your device — and the only network traffic Flashy ever makes is the
+**optional device-to-device sync** you start yourself, encrypted end-to-end.
+Clear your browser data and it's gone — so take a **Backup** before doing a
+deep clean.
 
 ## Contributing
 
