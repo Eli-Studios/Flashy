@@ -124,14 +124,20 @@ summary, **Enter** presses *Done*.
 cards? Turn on *type answers* globally, per deck, or for a single card, and
 you'll have to write the answer out. For multi-answer cards you get one input
 field per expected answer, judged individually. Muscle memory included.
+Every **Study** and **Study again** button tells you how many cards are
+waiting, so you always know what clicking it means.
 
 **Smart answer check** — exact strings are a bad way to judge knowledge, so
 Flashy has an optional intelligent checker (the *Smart check* pill on Home,
 next to *Type answers* — both pills are colored when on and quietly grayed
 out when off). It
 understands that `the processor`, `a Processor` and `processor` are the same
-answer, forgives small typos, ignores filler words and word order, and matches
-number words with digits. And it runs **100% offline** — a small
+answer, forgives small typos (even inside single words of a long answer),
+ignores filler words and word order, and matches number words with digits.
+It also reads the back of the card the way you wrote it: a parenthesized
+hint like `Paris (France)` may be left out, `input/output` accepts either
+word, and every line of a multiline back is an answer of its own. And it
+runs **100% offline** — a small
 deterministic pipeline in plain JavaScript, no cloud, no AI model, no network.
 When it isn't sure, it never guesses: it asks *"Count it as correct?"* and
 you decide with **Shift+1** (correct) or **Shift+2** (wrong) — the card is
