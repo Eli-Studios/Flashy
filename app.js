@@ -155,6 +155,7 @@ function defaults() {
     remBothWays: true,
     nodes: [],
     cards: [],
+    archive: [], /* learning-data memory for deleted cards (see cardKey) */
     exams: [],
     streak: 0,
     lastStudyDay: null,
@@ -1560,6 +1561,55 @@ function docExtractCards(text) {
   return out;
 }
 
+/* ---------- Learning-data memory (delete + re-import) ----------
+   Deleting a card snapshots its schedule into a small archive keyed by the
+   card's normalized content. Re-creating the same card - by re-importing it
+   or retyping it in the editor - puts the old schedule back, so a card that
+   was deleted along with its page comes back exactly as learned/due as it
+   was before the deletion. */
+
+function cardKey(front, back, type) {
+  const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  return `${type || "basic"}\u0000${norm(front)}\u0000${norm(back)}`;
+}
+
+function archiveCardLearning(card) {
+  if (!card) return;
+  if (!Array.isArray(state.archive)) state.archive = [];
+  /* only cards with real history (or a per-card type-answer setting) carry
+     data worth remembering - fresh cards have nothing to lose */
+  if (!card.reps && !card.lapses && !card.interval && card.typeAnswer === undefined)
+    return;
+  const k = cardKey(card.front, card.back, card.type);
+  state.archive = state.archive.filter((a) => a.k !== k);
+  state.archive.push({
+    k,
+    ease: card.ease ?? 2.5,
+    interval: card.interval ?? 0,
+    due: card.due ?? 0,
+    reps: card.reps ?? 0,
+    lapses: card.lapses ?? 0,
+    typeAnswer: card.typeAnswer,
+    ts: Date.now(),
+  });
+  if (state.archive.length > 5000) state.archive = state.archive.slice(-5000);
+}
+
+function restoreCardLearning(card) {
+  if (!card || !Array.isArray(state.archive) || !state.archive.length) return;
+  const k = cardKey(card.front, card.back, card.type);
+  const i = state.archive.findIndex((a) => a.k === k);
+  if (i === -1) return;
+  const a = state.archive[i];
+  card.ease = a.ease;
+  card.interval = a.interval;
+  card.due = a.due;
+  card.reps = a.reps;
+  card.lapses = a.lapses;
+  if (a.typeAnswer !== undefined) card.typeAnswer = a.typeAnswer;
+  state.archive.splice(i, 1); /* consumed - a match restores exactly once */
+}
+
 function syncPageCards(page, text) {
   const parsed = docExtractCards(text);
   const sig = (c) => `${c.type}\u0000${c.front}\u0000${c.clozeIndex ?? ""}`;
@@ -1596,6 +1646,11 @@ function syncPageCards(page, text) {
     }
     keptIds.push(card.id);
   }
+  /* cards whose lines were removed keep their schedule in the archive */
+  for (const c of state.cards) {
+    if (c.nodeId === page.id && !keptIds.includes(c.id)) archiveCardLearning(c);
+  }
+  for (const c of fresh) restoreCardLearning(c);
   state.cards = [
     ...state.cards.filter((c) => c.nodeId !== page.id || keptIds.includes(c.id)),
     ...fresh,
@@ -2836,7 +2891,7 @@ function renderPage(main, page) {
   };
 }
 
-window.__doc = { docExtractCards, syncPageCards, renderDoc, docIsCardLine, backItems, stripItemPrefix };
+window.__doc = { docExtractCards, syncPageCards, renderDoc, docIsCardLine, backItems, stripItemPrefix, save };
 
 /* ---------- Review ---------- */
 
@@ -4198,6 +4253,9 @@ function deleteNodeDialog(node) {
     };
     walk(node.id);
     state.nodes = state.nodes.filter((n) => !doomed.has(n.id));
+    for (const c of state.cards) {
+      if (doomed.has(c.nodeId)) archiveCardLearning(c); /* remember the schedule */
+    }
     state.cards = state.cards.filter((c) => !doomed.has(c.nodeId));
     for (const exam of state.exams) {
       exam.pageIds = exam.pageIds.filter((id) => !doomed.has(id));
@@ -5570,6 +5628,7 @@ function submitImport() {
       continue;
     }
     seen.add(k);
+    restoreCardLearning(card); /* re-imported cards keep their old schedule */
     state.cards.push(card);
     added++;
   }
@@ -5623,6 +5682,7 @@ function submitRemStructureImport() {
         continue;
       }
       seen.add(k);
+      restoreCardLearning(card); /* re-imported cards keep their old schedule */
       state.cards.push(card);
       added++;
     }

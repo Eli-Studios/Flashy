@@ -104,6 +104,14 @@ guessing "what comes next". Even a card you failed comes back a few slots
 later at a slightly unpredictable position, so you recall it instead of
 remembering where it sat.
 
+**Delete without fear.** Removed a card, a page, or a whole folder by
+mistake? Flashy quietly keeps each card's learning history (its schedule,
+progress, and due date) in a local archive. Re-import or re-type the same
+card later — even weeks afterwards — and it picks up exactly where it left
+off: finished cards are still finished, due cards are still due. Nothing is
+sent anywhere; the archive lives in your browser and remembers up to 5000
+cards.
+
 Over time the intervals stretch from days to months, so a few minutes a day
 is all it takes to keep thousands of cards alive.
 
