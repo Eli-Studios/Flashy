@@ -345,52 +345,61 @@ minutes of work.
 ## Sync devices
 
 Study on your laptop, review on your tablet — Flashy syncs **directly between
-devices, peer to peer**. There is no server in the middle: your data travels
-straight from one device to the other over your local network or the internet
+devices, peer to peer**. Your library never touches a server: the data travels
+straight from one device to the other over the same Wi-Fi or the internet
 (WebRTC), and it is **end-to-end encrypted** the whole way.
 
 > Media files currently stay on the device that stores them — sync transfers
 > your pages and cards (with their media references), so on a freshly synced
 > device embedded files show a placeholder until you back up & restore there.
 
-Open the **sync button on the rail at the sidebar's edge** on both devices,
-then:
+### One code, that's it
 
-1. Pick a **passphrase** (anything with 6+ characters) on both devices
-2. One device taps **Show my code** — the code is **copied automatically**;
-   send it to the other device (any messenger, email, paper napkin …)
-3. The other device taps **I have a code** and pastes it — the reply is
-   generated **and copied automatically**; send it back
-4. Paste the reply on the first device — that's it. Pasting is enough:
-   the connection starts on its own, no extra button
+Open the **sync button on the rail at the sidebar's edge** on both devices:
 
-Once connected you'll see a **safety code** on *both* screens. If the two
-codes match, nobody in the middle can read or tamper with your transfer —
-then choose what to move:
+1. On the first device tap **Show my code** — a short code like
+   `K7F2-M3XA-9QTD` appears and is **copied automatically**
+2. On the other device tap **I have a code** and type it in — the connection
+   starts **by itself** the moment the code is complete
+3. Watch the two devices find each other, verify the code and **merge both
+   libraries automatically**. Nothing to confirm, nothing to paste back
 
-- **Merge** — combine both devices into one library. Cards you studied on
-  either device survive with their full history; when two copies of a card
-  diverge, the one you studied more wins. Nothing gets deleted
-- **Send to other device** — replace the other device's library with yours
-- **Take from other device** — replace this device's library with theirs
+That's the whole flow. If anything goes wrong you get a plain-language
+explanation (unreachable helper, code already in use, a typo in the code …)
+instead of a silent failure. And a **manual mode** with the classic
+exchange-code ritual is still one click away for networks that block
+everything.
+
+**What "verified" means** — during the handshake both devices check that they
+used the *same* sync code by decrypting a greeting from each other. A wrong
+or mistyped code is caught by the encryption itself and nothing is changed;
+you'll see a clear "the codes don't match" message. No codes to compare by eye.
+
+**What gets merged** — both libraries are combined, nothing is deleted: pages
+and cards are united, cards you studied on either device keep their full
+history, and when two copies of a card diverge the one you studied more wins.
+The dialog also offers **advanced** actions (merge again, replace one side's
+library) and a **Disconnect** button.
 
 **How it stays secure** — no account, no server, no cloud:
 
 - Every payload is encrypted with **AES-256-GCM**; the key is derived from
-  your passphrase with **PBKDF2 (200,000 rounds)** and a fresh random salt
-  per session. The passphrase never leaves your devices
+  your **full sync code** with **PBKDF2 (200,000 rounds)**. The code never
+  leaves your devices in full
+- The connection helper only helps the devices *find* each other — it relays
+  opaque WebRTC signalling and learns **neither your data nor your key** (the
+  meeting room is derived from only the first 8 characters of the code)
 - The WebRTC channel itself is DTLS-encrypted on top of that — two
   independent layers of protection
-- The **safety code** lets you detect a man-in-the-middle at a glance
 - Nothing about the connection is stored; closing the dialog tears the
   channel down completely
 - Settings like your theme and timer stay per-device on purpose
 
 *A note on networks:* syncing always works inside the same Wi-Fi/LAN. Over
 the internet it works between most home networks; a few very strict
-corporate/carrier firewalls block direct peer-to-peer connections (Flashy
-uses no relay server by design) — if that happens, sync on the same network
-instead.
+corporate/carrier firewalls block direct peer-to-peer connections — if that
+happens, sync on the same network instead, use a mobile hotspot, or fall
+back to the manual mode.
 
 ## Privacy
 
