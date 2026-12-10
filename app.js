@@ -1462,11 +1462,11 @@ function mdInline(s) {
   out = out.replace(
     /!\[([^\]]*)\]\(media:([A-Za-z0-9_-]+)\)/g,
     (_m, name, id) =>
-      `<span class="doc-media" contenteditable="false" data-media="${escAttr(id)}" data-name="${escAttr(name)}"></span>`
+      `\u200b<span class="doc-media" contenteditable="false" data-media="${escAttr(id)}" data-name="${escAttr(name)}"></span>\u200b`
   );
   out = out.replace(
     /!\[([^\]]*)\]\((https?:[^)\s]+)\)/g,
-    '<img class="doc-img" src="$2" alt="$1" />'
+    '<span class="doc-imgbox"><img class="doc-img" src="$2" alt="$1" /></span>'
   );
   out = out.replace(
     /\[([^\]]+)\]\((https?:[^)\s]+|#[^)\s]*)\)/g,
@@ -1485,7 +1485,7 @@ function docInnerHtml(raw, bt) {
     if (/^https?:\/\/\S+$/.test(bare)) {
       const emb = mediaEmbedSrc(bare);
       if (emb && emb.kind === "iframe")
-        return `<span class="doc-embed" contenteditable="false" data-embed="${escAttr(emb.src)}"></span>`;
+        return `\u200b<span class="doc-embed" contenteditable="false" data-embed="${escAttr(emb.src)}"></span>\u200b`;
     }
   }
   return inner;
@@ -1833,7 +1833,7 @@ function docInnerOf(raw, bt) {
 /* serialize a contenteditable block DOM back to markdown text */
 function domToMd(root) {
   const walk = (n) => {
-    if (n.nodeType === 3) return n.data.replace(/\u00a0/g, " ");
+    if (n.nodeType === 3) return n.data.replace(/\u00a0/g, " ").replace(/\u200b/g, "");
     if (n.nodeType !== 1) return "";
     const kids = () => [...n.childNodes].map(walk).join("");
     if (n.classList && n.classList.contains("doc-media"))
@@ -2523,6 +2523,8 @@ function renderPage(main, page) {
     queueSave();
   }
 
+  let multilineHinted = false;
+
   function splitBlock(txt, wrap) {
     const start = +wrap.dataset.start;
     const bt = btypeOfWrap(wrap);
@@ -2548,6 +2550,10 @@ function renderPage(main, page) {
       lines.splice(start + 1, 0, "  - ");
       renderBlocks({ line: start + 1, pos: "start" });
       queueSave();
+      if (!multilineHinted) {
+        multilineHinted = true;
+        toast("Multiline answer started \u2014 one answer per line, Enter adds another");
+      }
       return;
     }
 
@@ -2829,6 +2835,35 @@ function renderPage(main, page) {
       }
     }
 
+    /* Tab indents the current line (or every line the selection touches),
+       Shift+Tab outdents - the Anytype/Notion way. An indented card line
+       becomes a sub-card; headings, quotes and raw blocks are left alone. */
+    if (e.key === "Tab" && wrap.dataset.kind === "md") {
+      e.preventDefault();
+      const sel = window.getSelection();
+      let a = +wrap.dataset.start;
+      let b = a;
+      if (sel && sel.rangeCount && !sel.isCollapsed) {
+        const r = sel.getRangeAt(0);
+        const endEl = (r.endContainer.nodeType === 1 ? r.endContainer : r.endContainer.parentElement)?.closest?.(".doc-block");
+        const endTxt = endEl?.querySelector(".doc-block-text");
+        if (endTxt) b = +endTxt.dataset.start;
+        if (b < a) [a, b] = [b, a];
+      }
+      for (let i = a; i <= b; i++) {
+        const L = lines[i] ?? "";
+        if (e.shiftKey) lines[i] = L.replace(/^ {1,4}/, "");
+        else {
+          const t = L.trimStart();
+          if (!t.startsWith("#") && !t.startsWith(">") && !t.startsWith("<") && !t.startsWith("```"))
+            lines[i] = "    " + L;
+        }
+      }
+      renderBlocks({ line: b, pos: "end" });
+      queueSave();
+      return;
+    }
+
     if (e.key === "Enter" && !e.shiftKey) {
       if (wrap.dataset.kind === "md") {
         e.preventDefault();
@@ -2876,7 +2911,7 @@ function renderPage(main, page) {
       applySlash(slashItem.dataset.slash);
       return;
     }
-    const med = e.target.closest?.(".doc-media, .doc-embed, .doc-img");
+    const med = e.target.closest?.(".doc-media, .doc-embed, .doc-imgbox, .doc-img");
     if (med) {
       selectMediaEl(med);
       return;
@@ -3006,6 +3041,10 @@ function renderPage(main, page) {
   }
 
   function selectMediaEl(el) {
+    if (el && el.classList && el.classList.contains("doc-img")) {
+      const box = el.closest(".doc-imgbox");
+      if (box) el = box; /* the handle lives on the wrapper, never inside <img> */
+    }
     if (selMedia === el) return;
     clearMediaSel();
     selMedia = el;
@@ -3061,8 +3100,8 @@ function renderPage(main, page) {
 
   surface.addEventListener("pointerdown", (e) => {
     const h = e.target.closest?.(".media-resize-handle");
-    if (!h) return;
-    const el = h.closest(".doc-media, .doc-embed, .card-media, .card-embed") || h.parentElement;
+    if (!h || e.button !== 0) return; /* right-click must never start a drag */
+    const el = h.closest(".doc-media, .doc-embed, .card-media, .card-embed, .doc-imgbox") || h.parentElement;
     selectMediaEl(el); /* outline + Delete-key support, even for iframe embeds */
     const pw = el.parentElement ? el.parentElement.getBoundingClientRect().width : 0;
     if (!pw) return;
@@ -3084,9 +3123,18 @@ function renderPage(main, page) {
     queueSave();
   });
 
+  /* media never enters the browser's native contenteditable selection: the
+     native overlay paints images dark and its own resize handles fight with
+     ours - all media interaction stays in Flashy's hands */
+  surface.addEventListener("mousedown", (e) => {
+    if (e.target.closest?.(".media-resize-handle")) return;
+    if (e.target.closest?.(".doc-media, .doc-embed, .card-media, .card-embed, .doc-imgbox, .doc-img"))
+      e.preventDefault();
+  });
+
   surface.addEventListener("contextmenu", (e) => {
     if (e.target.closest?.(".doc-gutter")) return;
-    const med = e.target.closest?.(".doc-media, .doc-embed, .doc-img");
+    const med = e.target.closest?.(".doc-media, .doc-embed, .doc-imgbox, .doc-img");
     const block = e.target.closest?.(".doc-block");
     if (!med && !block) return;
     e.preventDefault();
@@ -6882,6 +6930,10 @@ function mediaWKey(el) {
   if (!el || !el.dataset) return null;
   if (el.dataset.media) return "m:" + el.dataset.media;
   if (el.dataset.embed) return "e:" + el.dataset.embed;
+  if (el.classList && el.classList.contains("doc-imgbox")) {
+    const im = el.querySelector("img.doc-img");
+    return im ? "i:" + (im.getAttribute("src") || "") : null;
+  }
   if (el.tagName === "IMG") return "i:" + (el.getAttribute("src") || "");
   return null;
 }
@@ -7027,7 +7079,7 @@ async function hydrateMedia(root) {
     mediaApplyW(el);
   }
   /* bare-link images resized by the user carry their width too */
-  for (const el of root.querySelectorAll("img.doc-img:not([data-wapp])")) {
+  for (const el of root.querySelectorAll(".doc-imgbox:not([data-wapp])")) {
     el.dataset.wapp = "1";
     mediaApplyW(el);
   }

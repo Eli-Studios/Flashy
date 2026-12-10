@@ -231,6 +231,7 @@ Flashy replaces the classic "deck list" with something better:
   | Code block | Ctrl+Alt+J |
   | Divider | Ctrl+Alt+- |
   | Undo / Redo | Ctrl+Z / Ctrl+Shift+Z |
+  | Indent / Outdent | Tab / Shift+Tab |
   | Save a dialog (edit card, rename, …) | Ctrl+Enter |
   | Block menu | type `/` |
 
@@ -269,13 +270,38 @@ Flashy replaces the classic "deck list" with something better:
   right-click menu deletes whole blocks
 - **Cards grow out of your notes.** A line like `Question >> Answer` is a
   flashcard, `` `spans like this` `` become cloze deletions, and indented
-  answers turn into multi-answer cards. Press **Enter** at the end of a card
-  line and the editor hands you indented answer items — one per line — for a
-  proper multiline flashcard. Edit the document and your cards follow —
-  scheduling is preserved for every card you keep. A card **indented under
-  another card** stays its own card, and while studying it you'll see the
-  higher-level questions above it as quiet context chips — an answer never
-  appears out of thin air
+  answers turn into multi-answer cards. Edit the document and your cards
+  follow — scheduling is preserved for every card you keep. A card **indented
+  under another card** stays its own card, and while studying it you'll see
+  the higher-level questions above it as quiet context chips — an answer
+  never appears out of thin air
+
+#### How to write a multiline flashcard (30 seconds)
+
+Multiline cards are for questions with several answers — vocabulary lists,
+steps of a process, names of all the bones in the hand:
+
+1. Write a line like `Name the planets? >> Mercury`.
+2. Put the cursor at the **end of that line** and press **Enter** — the
+   editor automatically starts an indented answer list below the question
+   (a toast confirms it the first time).
+3. Type the next answer (`Venus`), press **Enter** again, type `Earth`, and
+   so on — one answer per line, as many as you like.
+4. Press **Enter** on an empty answer line (or **Backspace** on one) to end
+   the list and continue writing normal text.
+
+That's it: every indented line under the question is one expected answer.
+While studying, you type (or reveal) them one at a time — each answer gets
+its own input field in *Type answers* mode, and Enter jumps to the next one.
+
+Handy details:
+
+- You can also just write it by hand — any indented line under a
+  `Question >> Answer` line becomes an extra answer.
+- **Tab / Shift+Tab** indents or outdents the current line or selection, so
+  you can turn existing lines into answers afterwards.
+- Indenting a whole `Question >> Answer` line (Tab) makes it a **sub-card**
+  nested under the card above — great for related follow-up questions.
 - **Drag & drop** — grab a page in the sidebar or Library and drop it into a
   folder, above or below a sibling to reorder, or onto empty space to move it up
 - **Expand / collapse all** with one click

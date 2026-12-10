@@ -2494,6 +2494,29 @@ details#sync-advanced[open] summary {
 .doc-img {
   position: relative;
 }
+/* bare markdown images are wrapped in an inline box so the resize handle and
+   a saved width can live on the wrapper (a handle inside <img> is invalid) */
+.doc-imgbox {
+  display: inline-block;
+  position: relative;
+  max-width: 100%;
+  margin: 0.35rem 0;
+  vertical-align: top;
+}
+.doc-imgbox .doc-img {
+  width: 100%;
+}
+/* media must never start the browser's native image selection/drag: that
+   overlay paints images dark, fights our resize handle and swallows clicks */
+.doc-media,
+.card-media,
+.doc-embed,
+.card-embed,
+.doc-imgbox,
+.doc-img {
+  user-select: none;
+  -webkit-user-drag: none;
+}
 .media-selected {
   outline: 2px solid var(--accent, #0091ff);
   outline-offset: 2px;
